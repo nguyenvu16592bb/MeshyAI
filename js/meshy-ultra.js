@@ -41,6 +41,9 @@ export const CASE_CLIPS_EXPECTED = [
 export const CASE_CLIP_NOTE =
   'Clip là keyframe + IK tự sinh, KHÔNG phải mocap (không thu từ võ sư).';
 export const SAMPLE_NOTE = 'Nhân vật mẫu procedural (khối/capsule tự sinh), không phải file thật.';
+// Chiều cao chuẩn hóa khi nạp model (sửa 2026-12-06, P0): FBX đơn vị cm cao
+// ~170 m sẽ scale về 1,7 m — khớp Engine (DEFAULT_TARGET_HEIGHT).
+export const TARGET_HEIGHT = 1.7;
 export const PHASES = ['Pending', 'Queued', 'Processing', 'Completed', 'Failed', 'Cancelled'];
 const PHASE_VI = {
   Pending: 'Chờ',
@@ -83,6 +86,8 @@ const S = {
   cancelRequested: false,
   backupData: null, // { bytes, fileName, sourceKind, clipNames, at }
   progress: null, // { startedAt, done, total, label }
+  lastScaleFactor: 1, // hệ số scale chuẩn hóa của lần adoptModel gần nhất
+  lastFaceAngleDeg: 0, // góc quay mặt +Z của lần adoptModel gần nhất
 };
 
 let renderer = null;
@@ -94,6 +99,7 @@ let charGroup = null;
 let mixer = null;
 let currentAction = null;
 let progressTimer = null;
+let progressHideTimer = null; // timer ẩn-trễ 4 s của hideProgress (xóa khi load mới / khi lỗi)
 // View helpers (Đội 2): grid/skeleton/weight cho toolbar studio.
 let gridHelper = null;
 let skeletonHelper = null;
@@ -140,7 +146,25 @@ function fail(msg, err) {
   setPhase('Failed', msg);
   log(`Lỗi: ${msg}${err ? ` (${err.message || err})` : ''}`);
   if (err) console.error('[MeshyUltra]', msg, err);
-  hideProgress();
+  showViewportToast(msg);
+  hideProgress(true); // lỗi: GIỮ thanh tiến độ hiện để còn đọc được (không tự ẩn sau 4 s)
+}
+// Toast lỗi ngay tại viewport (mobile: #mu-status ở header có thể khuất sau
+// khi cuộn; toast nổi trên viewport thì thấy ngay). Tự ẩn sau 8 s.
+function showViewportToast(msg) {
+  const vp = $('mu-viewport');
+  if (!vp) return;
+  let toast = vp.querySelector('.mu-viewport-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.className = 'mu-viewport-toast';
+    toast.setAttribute('role', 'alert');
+    vp.appendChild(toast);
+  }
+  toast.textContent = `⚠ ${msg}`;
+  toast.style.display = '';
+  clearTimeout(showViewportToast._t);
+  showViewportToast._t = setTimeout(() => { if (toast) toast.style.display = 'none'; }, 8000);
 }
 
 // ---------------------------------------------------------------- progress
@@ -205,14 +229,18 @@ function paintProgress() {
 }
 function progressStopTimer() {
   if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+  // Xóa cả timer ẩn-trễ cũ (sửa 2026-12-06, P2): timer 4 s của lần load
+  // thành công trước mà còn treo sẽ ẩn mất thanh tiến độ đang hiện lỗi.
+  if (progressHideTimer) { clearTimeout(progressHideTimer); progressHideTimer = null; }
 }
-function hideProgress() {
+function hideProgress(keepVisible = false) {
   progressStopTimer();
   S.progress = null;
   const bar = $('mu-progress');
   if (bar) {
+    if (keepVisible) return; // lỗi: giữ thanh tiến độ hiện để còn đọc được
     // Ẩn sau 4 giây để người dùng kịp đọc "100% — xong", theo meshy-pipeline.js.
-    setTimeout(() => { if (!S.progress && bar) bar.style.display = 'none'; }, 4000);
+    progressHideTimer = setTimeout(() => { if (!S.progress && bar) bar.style.display = 'none'; }, 4000);
   }
 }
 function progressDone(msg) {
@@ -314,6 +342,12 @@ function frameCamera() {
   const s = Math.max(size.x, size.y, size.z, 0.2);
   controls.target.set(c.x, c.y, c.z);
   camera.position.set(c.x + s * 0.9, c.y + s * 0.7, c.z + s * 1.4);
+  // far ≥ 10× kích thước model (sửa 2026-12-06): model chưa chuẩn hóa (vd FBX
+  // cm-scale cao 170 m) vẫn nằm trong tầm nhìn thay vì bị cắt ở far=100.
+  camera.far = Math.max(100, s * 10);
+  camera.updateProjectionMatrix();
+  controls.minDistance = s * 0.25;
+  controls.maxDistance = s * 8;
   controls.update();
 }
 function clearCharacter() {
@@ -364,32 +398,108 @@ function isCancelled(token) {
   return S.cancelRequested || token !== S.loadToken;
 }
 
-// Đưa object + clip vào scene, đo thật, căn chân y=0, frame camera.
+// Đo hướng mặt từ xương bàn chân -> ngón chân (trung bình 2 chân, mặt XZ)
+// — cùng logic Engine._measureFacing (js/meshy-engine.js), sao chép để ultra
+// tự quay mặt +Z mà không phụ thuộc engine đã init hay chưa. Trả { dir } hoặc null.
+const normBoneName = (name) => String(name || '').replace(/\s/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
+function measureFacing(object) {
+  const bones = {};
+  object.traverse((o) => { if (o.isBone) bones[normBoneName(o.name)] = o; });
+  const pick = (names) => { for (const n of names) { const b = bones[normBoneName(n)]; if (b) return b; } return null; };
+  const footL = pick(['mixamorig:LeftFoot', 'LeftFoot']);
+  const toeL = pick(['mixamorig:LeftToeBase', 'LeftToeBase']);
+  const footR = pick(['mixamorig:RightFoot', 'RightFoot']);
+  const toeR = pick(['mixamorig:RightToeBase', 'RightToeBase']);
+  const dirs = [];
+  const v = new THREE.Vector3();
+  const w = new THREE.Vector3();
+  for (const [f, t] of [[footL, toeL], [footR, toeR]]) {
+    if (!f || !t) continue;
+    f.getWorldPosition(v);
+    t.getWorldPosition(w);
+    const dx = w.x - v.x, dz = w.z - v.z;
+    if (Math.hypot(dx, dz) > 1e-4) dirs.push([dx, dz]);
+  }
+  if (!dirs.length) return null;
+  const avg = dirs.reduce((a, d) => [a[0] + d[0], a[1] + d[1]], [0, 0]);
+  const len = Math.hypot(avg[0], avg[1]);
+  if (len < 1e-6) return null;
+  return { dir: [avg[0] / len, 0, avg[1] / len] };
+}
+
+// Đưa object + clip vào scene, đo thật, CHUẨN HÓA SCALE về cao 1,7 m,
+// quay mặt +Z, căn chân y=0, frame camera.
 function adoptModel(object, animations, fileName, sourceKind, bytes) {
-  charGroup.add(object);
-  charGroup.updateMatrixWorld(true);
-  // Đưa chân về y=0, căn giữa x/z (theo meshy-pipeline.js computeBBox/toRig).
-  const box = new THREE.Box3().setFromObject(charGroup);
-  if (!box.isEmpty()) {
+  // 1) Quay mặt +Z: đo thật từ xương Foot -> ToeBase (như Engine).
+  const facing = measureFacing(object);
+  let faceAngleDeg = 0;
+  if (facing) {
+    const angle = Math.atan2(facing.dir[0], facing.dir[2]);
+    if (Number.isFinite(angle)) {
+      object.rotation.y = -angle;
+      faceAngleDeg = (-angle * 180) / Math.PI;
+    }
+  }
+  // 2) Chuẩn hóa scale theo chiều cao + chân chạm sàn y=0 + căn giữa x/z
+  // (cùng guard như Engine._adoptModel: box hữu hạn, height > 1e-6).
+  // Áp cho cả 3 loại GLB/FBX/OBJ — FBX cm-scale (cao ~170 m) về 1,7 m.
+  object.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(object);
+  const boxFinite = Number.isFinite(box.min.x) && Number.isFinite(box.min.y) && Number.isFinite(box.min.z)
+    && Number.isFinite(box.max.x) && Number.isFinite(box.max.y) && Number.isFinite(box.max.z);
+  let scaleFactor = 1;
+  let heightBefore = 0;
+  if (!box.isEmpty() && boxFinite) {
+    heightBefore = box.max.y - box.min.y;
+    if (heightBefore > 1e-6 && TARGET_HEIGHT > 0) {
+      scaleFactor = TARGET_HEIGHT / heightBefore;
+      object.scale.multiplyScalar(scaleFactor);
+      object.updateMatrixWorld(true);
+      box = new THREE.Box3().setFromObject(object);
+    } else {
+      log('Không đo được chiều cao (bounding box rỗng) — giữ nguyên scale gốc.');
+    }
     object.position.x -= (box.min.x + box.max.x) / 2;
     object.position.z -= (box.min.z + box.max.z) / 2;
-    object.position.y -= box.min.y;
-    charGroup.updateMatrixWorld(true);
+    object.position.y -= box.min.y; // chân chạm y=0 SAU khi scale
+    object.updateMatrixWorld(true);
+  } else {
+    log('Bounding box rỗng hoặc chứa giá trị không hữu hạn — giữ nguyên vị trí/scale gốc.');
   }
+  charGroup.add(object);
+  charGroup.updateMatrixWorld(true);
   S.loaded = true;
   S.fileName = fileName;
   S.sourceKind = sourceKind;
   S.bytes = bytes || null;
   S.clips = Array.isArray(animations) ? animations : [];
+  S.lastScaleFactor = scaleFactor;
+  S.lastFaceAngleDeg = faceAngleDeg;
   mixer = new THREE.AnimationMixer(charGroup);
   if (S.speed && S.speed !== 1) mixer.timeScale = S.speed; // giữ tốc độ đã chọn khi nạp model mới
   // Ẩn chữ "Chưa có model để hiển thị" của Đội A trong #mu-viewport.
   const fb = document.querySelector('#mu-viewport .mu-viewport-fallback');
   if (fb) fb.style.display = 'none';
   frameCamera();
+  // Frame lại camera ENGINE (canvas thật đang hiển thị là #meshy-engine-canvas):
+  // engine nhận nuôi scene ultra nhưng _modelRoot của nó trống nên tự nó
+  // không đo được model — gọi frameOn(charGroup) để nó đo đúng object vừa nạp.
+  try {
+    if (window.MeshyEngine && typeof window.MeshyEngine.frameOn === 'function') {
+      window.MeshyEngine.frameOn(charGroup);
+    }
+  } catch (e) { console.warn('[MeshyUltra] frameOn engine lỗi:', e); }
   renderClipList();
+  // Tự phát clip Idle (hoặc clip đầu tiên nếu không có Idle) — đo st SAU khi
+  // phát để st.currentClip ghi đúng clip đang phát.
+  if (S.clips.length) {
+    const idle = S.clips.find((c) => /^idle$/i.test(c.name))
+      || S.clips.find((c) => /^idle/i.test(c.name))
+      || S.clips[0];
+    playClip(idle.name);
+  }
   const st = measureState();
-  log(`Đã tải ${fileName}: ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip.`);
+  log(`Đã tải ${fileName}: cao ${st.heightM.toFixed(2)} m (gốc ${heightBefore.toFixed(2)} m, scale ×${scaleFactor.toFixed(4)}) · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip.`);
   return st;
 }
 function measureState() {
@@ -401,6 +511,17 @@ function measureState() {
       if (o.isBone) boneCount += 1;
     });
   }
+  // Số đo thật sau chuẩn hóa (cao bao nhiêu m, kích thước bbox, hệ số scale).
+  let heightM = 0;
+  let sizeM = [0, 0, 0];
+  if (charGroup && charGroup.children.length) {
+    const box = new THREE.Box3().setFromObject(charGroup);
+    if (!box.isEmpty()) {
+      const size = box.getSize(new THREE.Vector3());
+      sizeM = [+size.x.toFixed(4), +size.y.toFixed(4), +size.z.toFixed(4)];
+      heightM = sizeM[1];
+    }
+  }
   return {
     loaded: S.loaded,
     fileName: S.fileName,
@@ -409,7 +530,32 @@ function measureState() {
     status: S.status,
     boneCount,
     vertexCount,
+    heightM,
+    sizeM,
+    scaleFactor: S.lastScaleFactor ?? 1,
   };
+}
+
+// Xóa model khỏi scene, reset mixer, hiện lại fallback (nút "Xóa model").
+// Không đụng bytes gốc/backup — chỉ dọn scene hiện tại.
+function clearModel() {
+  clearCharacter();
+  S.fileName = null;
+  S.sourceKind = null;
+  S.bytes = null;
+  S.lastScaleFactor = 1;
+  S.lastFaceAngleDeg = 0;
+  const fb = document.querySelector('#mu-viewport .mu-viewport-fallback');
+  if (fb) fb.style.display = '';
+  try {
+    if (window.MeshyEngine && typeof window.MeshyEngine.setCameraView === 'function') {
+      window.MeshyEngine.setCameraView('persp');
+    }
+  } catch (e) { /* engine chưa sẵn — bỏ qua */ }
+  renderClipList();
+  setPhase('Pending', 'Đã xóa model — upload file hoặc tải nhân vật mẫu / case study để bắt đầu.');
+  log('Đã xóa model khỏi scene.');
+  return { ok: true };
 }
 
 // Parse bytes GLB/GLTF/FBX/OBJ. Hủy bằng cờ: kiểm tra trước và sau parse
@@ -510,7 +656,7 @@ async function loadFile(file) {
   clearCharacter();
   const st = adoptModel(parsed.object, parsed.animations, file.name, 'file', buf);
   progressDone(`Đã tải xong ${file.name}`);
-  setPhase('Completed', `${file.name} — ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip`);
+  setPhase('Completed', `${file.name} — cao ${st.heightM.toFixed(2)} m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}`);
   return { ok: true, state: st };
 }
 
@@ -662,7 +808,7 @@ async function loadCase() {
   if (missing.length) log(`Cảnh báo case: thiếu clip so với kỳ vọng: ${missing.join(', ')}.`);
   if (wrongDur.length) log(`Cảnh báo case: thời lượng lệch kỳ vọng: ${wrongDur.join('; ')}.`);
   progressDone('Đã tải xong case Hòa thượng');
-  setPhase('Completed', `Case Hòa thượng — ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương Mixamo · ${st.clipNames.length} clip. ${CASE_CLIP_NOTE}`);
+  setPhase('Completed', `Case Hòa thượng — cao ${st.heightM.toFixed(2)} m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương Mixamo · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}. ${CASE_CLIP_NOTE}`);
   log(CASE_CLIP_NOTE);
   return { ok: true, state: st };
 }
@@ -1015,15 +1161,32 @@ function wireButtons() {
   }
   // Nút tải — id thật của Đội A (tools/meshy.html) + id dự phòng theo brief.
   // Upload: #mu-upload (input file) + #mu-upload-btn (mở hộp chọn file).
-  $('mu-upload')?.addEventListener('change', (e) => {
+  // Reset value sau mỗi lần xử lý (sửa 2026-12-06, P1): không reset thì chọn
+  // lại đúng file vừa lỗi sẽ không bắn sự kiện change, trông như nút chết.
+  const onUploadChange = (e) => {
     const f = e.target.files?.[0];
-    if (f) void loadFile(f);
-  });
+    if (!f) { e.target.value = ''; return; }
+    void loadFile(f).finally(() => { e.target.value = ''; });
+  };
+  $('mu-upload')?.addEventListener('change', onUploadChange);
   $('mu-upload-btn')?.addEventListener('click', () => $('mu-upload')?.click());
-  $('mu-file-input')?.addEventListener('change', (e) => {
-    const f = e.target.files?.[0];
-    if (f) void loadFile(f);
-  });
+  $('mu-file-input')?.addEventListener('change', onUploadChange);
+  // Kéo-thả file vào viewport (sửa 2026-12-06, P2): dùng chung loadFile.
+  const vp = $('mu-viewport');
+  if (vp) {
+    vp.addEventListener('dragover', (e) => { e.preventDefault(); vp.classList.add('mu-drop-over'); });
+    vp.addEventListener('dragleave', () => { vp.classList.remove('mu-drop-over'); });
+    vp.addEventListener('drop', (e) => {
+      e.preventDefault();
+      vp.classList.remove('mu-drop-over');
+      const f = e.dataTransfer?.files?.[0];
+      if (f) void loadFile(f);
+      else setStatus('Không nhận được file từ thao tác kéo-thả — thử bấm nút Upload.');
+    });
+  }
+  // Nút "Xóa model / Nạp lại" (sửa 2026-12-06, P1): xóa model khỏi scene,
+  // reset mixer, hiện lại fallback; xong thì upload lại file khác như thường.
+  $('mu-clear-model-btn')?.addEventListener('click', () => { clearModel(); });
   // Mẫu procedural: #mu-sample-btn (Đội A).
   $('mu-sample-btn')?.addEventListener('click', () => { void loadSample(); });
   $('mu-load-sample-btn')?.addEventListener('click', () => { void loadSample(); });
@@ -1069,6 +1232,8 @@ const MeshyUltra = {
   setPhaseState,
   toggleFullscreen,
   setCameraView,
+  frameCamera, // đưa camera về vừa khung model (nút "Vừa khung" ở toolbar)
+  clearModel, // xóa model khỏi scene, reset mixer, hiện lại fallback
   setWireframe,
   setSkeletonVisible,
   setWeightVisible,

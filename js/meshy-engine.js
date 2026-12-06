@@ -392,6 +392,12 @@ export class MeshyEngine {
     };
     loop();
 
+    // Frame theo model ultra đã nạp trước khi engine init xong (sửa 2026-12-06,
+    // P0): adoptModel gọi frameOn() nhưng lúc đó engine có thể chưa init
+    // (frameOn trả not_initialized) — init xong thì frame lại để không kẹt
+    // ở camera mặc định. Chưa có model thì _frameCamera() tự bỏ qua.
+    this._frameCamera();
+
     this._initialized = true;
     this._emit('event', { type: 'init' });
     return this;
@@ -827,31 +833,84 @@ export class MeshyEngine {
   }
 
   // ---------------------------------------------------------- camera
-  _frameCamera() {
-    if (!this._modelRoot || !this._camera || !this._controls) return;
-    const box = new THREE.Box3().setFromObject(this._modelRoot);
-    if (box.isEmpty()) return;
+  // Box3 hợp của mọi model đang hiển thị: _modelRoot (engine load) + charGroup
+  // của MeshyUltra (sửa 2026-12-06, P0). Engine nhận nuôi scene ultra nhưng
+  // _modelRoot của nó TRỐNG với model ultra load — đo chỉ _modelRoot thì ra
+  // bbox rỗng, camera về khung mặc định 1,7 m và không cứu được model 170 m.
+  // Trả null khi chưa có model đo được.
+  _measureBox() {
+    const box = new THREE.Box3();
+    let found = false;
+    const add = (obj) => {
+      if (!obj || !obj.children || !obj.children.length) return;
+      const b = new THREE.Box3().setFromObject(obj);
+      if (!b.isEmpty()) { box.union(b); found = true; }
+    };
+    add(this._modelRoot);
+    try {
+      if (typeof window !== 'undefined' && window.MeshyUltra && window.MeshyUltra.model) {
+        add(window.MeshyUltra.model);
+      }
+    } catch (e) { /* không có ultra — chỉ đo _modelRoot */ }
+    return found ? box : null;
+  }
+
+  // Frame camera theo 1 object cụ thể (sửa 2026-12-06, P0): ultra gọi sau mỗi
+  // lần adoptModel thành công — frameOn(charGroup). Không có object thì đo
+  // hợp _measureBox(). Trả { ok, size } hoặc { ok:false, reason }.
+  frameOn(object) {
+    if (!this._camera || !this._controls) return { ok: false, reason: 'not_initialized' };
+    let box = null;
+    if (object) {
+      const b = new THREE.Box3().setFromObject(object);
+      if (!b.isEmpty()) box = b;
+    }
+    if (!box) box = this._measureBox();
+    if (!box) return { ok: false, reason: 'no_model' };
     const c = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const s = Math.max(size.x, size.y, size.z, 0.2);
     this._controls.target.set(c.x, c.y, c.z);
     this._camera.position.set(c.x + s * 0.9, c.y + s * 0.7, c.z + s * 1.4);
+    // far ≥ 10× kích thước model — model chưa chuẩn hóa vẫn nằm trong tầm nhìn.
+    this._camera.far = Math.max(100, s * 10);
+    this._camera.updateProjectionMatrix();
+    this._controls.minDistance = s * 0.25;
+    this._controls.maxDistance = s * 8;
+    this._controls.update();
+    this._camera.updateMatrixWorld();
+    return { ok: true, size: [+size.x.toFixed(4), +size.y.toFixed(4), +size.z.toFixed(4)] };
+  }
+
+  _frameCamera() {
+    if (!this._modelRoot || !this._camera || !this._controls) return;
+    const box = this._measureBox();
+    if (!box) return;
+    const c = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const s = Math.max(size.x, size.y, size.z, 0.2);
+    this._controls.target.set(c.x, c.y, c.z);
+    this._camera.position.set(c.x + s * 0.9, c.y + s * 0.7, c.z + s * 1.4);
+    this._camera.far = Math.max(100, s * 10);
+    this._camera.updateProjectionMatrix();
     this._controls.minDistance = s * 0.25;
     this._controls.maxDistance = s * 8;
     this._controls.update();
   }
 
   /**
-   * Đặt góc camera theo tên: front | back | left | right | top | persp.
+   * Đặt góc camera theo tên: front | back | left | right | top | persp | iso.
    * Hoặc truyền { position: [x,y,z], target: [x,y,z] }.
+   * Đo hợp _modelRoot + charGroup ultra (sửa 2026-12-06, P0) — trước đây chỉ
+   * đo _modelRoot trống nên về khung mặc định 1,7 m với model ultra load.
    */
   setCameraView(view) {
     if (!this._camera || !this._controls) {
       return { ok: false, reason: 'not_initialized' };
     }
-    const box = this._modelRoot ? new THREE.Box3().setFromObject(this._modelRoot) : null;
-    const center = box && !box.isEmpty() ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, 0.85, 0);
-    const size = box && !box.isEmpty() ? box.getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1.7, 1);
+    const box = this._measureBox();
+    const center = box ? box.getCenter(new THREE.Vector3()) : new THREE.Vector3(0, 0.85, 0);
+    const size = box ? box.getSize(new THREE.Vector3()) : new THREE.Vector3(1, 1.7, 1);
     const s = Math.max(size.x, size.y, size.z, 0.2);
     const d = s * 1.6;
     const dirs = {
@@ -861,6 +920,7 @@ export class MeshyEngine {
       right: [1, 0.35, 0],
       top: [0, 1, 0.001],
       persp: [0.9, 0.7, 1.4],
+      iso: [0.9, 0.7, 1.4], // nút "3D" ở toolbar — trước đây trả bad_view
     };
     if (view && typeof view === 'object' && Array.isArray(view.position)) {
       this._camera.position.set(...view.position);
@@ -878,6 +938,9 @@ export class MeshyEngine {
     } else {
       return { ok: false, reason: 'bad_view', views: Object.keys(dirs) };
     }
+    // far ≥ 10× kích thước model (sửa 2026-12-06, P0) — như _frameCamera/frameOn.
+    this._camera.far = Math.max(100, s * 10);
+    this._camera.updateProjectionMatrix();
     this._controls.update();
     // Cập nhật ngay matrixWorld để pick()/raycast trong cùng task (khi chưa
     // có frame render mới — vd GPU phần mềm chạy ~1 fps) vẫn dùng đúng pose.

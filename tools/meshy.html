@@ -40,6 +40,11 @@
 .mu-viewport { width: 100%; aspect-ratio: 4 / 3; background: #0a0d12; border: 1px solid #2a313c; border-radius: 10px; overflow: hidden; position: relative; }
 .mu-viewport canvas { width: 100%; height: 100%; display: block; }
 .mu-viewport-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: #9aa4b2; font-size: 14px; line-height: 1.6; pointer-events: none; }
+/* Toast lỗi ngay tại viewport (sửa 2026-12-06, P2): #mu-status ở header có thể
+   khuất khi cuộn trên mobile — toast nổi trên viewport thì thấy ngay. */
+.mu-viewport-toast { position: absolute; left: 12px; right: 12px; top: 12px; z-index: 5; background: #5b1a1d; border: 1px solid #e5484d; color: #ffd7d9; border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.5; }
+/* Kéo-thả file vào viewport (sửa 2026-12-06, P2). */
+.mu-viewport.mu-drop-over { outline: 2px dashed #3b82f6; outline-offset: -2px; }
 .mu-progress-track { height: 14px; background: #0f1216; border: 1px solid #2a313c; border-radius: 999px; overflow: hidden; }
 #mu-progress-bar { height: 100%; width: 0%; background: #2563eb; transition: width .2s; }
 .mu-progress-label { font-size: 14px; color: #c3ccd8; }
@@ -265,11 +270,14 @@
       <section class="mu-phase" aria-label="Assets">
         <h2>Assets</h2>
         <div class="mu-row">
-          <input type="file" id="mu-upload" accept=".glb,.gltf,.fbx,.obj" hidden>
+          <input type="file" id="mu-upload" accept=".glb,.gltf,.fbx,.obj,application/octet-stream" hidden>
           <button type="button" class="mu-btn mu-btn-primary" id="mu-upload-btn">📂 Upload GLB / FBX / OBJ</button>
           <button type="button" class="mu-btn" id="mu-sample-btn">🧍 Tải nhân vật mẫu (procedural)</button>
           <button type="button" class="mu-btn" id="mu-case-btn">🥋 Tải case Hòa Thượng 3</button>
+          <button type="button" class="mu-btn mu-btn-danger" id="mu-clear-model-btn" title="Xóa model khỏi scene, reset mixer, hiện lại màn hình chờ — xong thì upload lại file khác">🗑 Xóa model</button>
         </div>
+        <p class="mu-note">Nếu hộp chọn file không thấy file .fbx/.obj, chọn “Tất cả file” trong hộp chọn (một số máy Android ẩn file không có MIME chuẩn).</p>
+        <p class="mu-note">Có thể kéo-thả file GLB / FBX / OBJ thẳng vào khung viewport. FBX đơn vị cm được tự scale về cao 1,7 m, chân chạm sàn, tự phát clip Idle.</p>
         <p class="mu-note">OBJ: chỉ đọc geometry, không kèm MTL/texture (OBJLoader chỉ đọc hình học).</p>
         <p class="mu-note">File gốc không bao giờ bị ghi đè: mọi thao tác sửa đều backup bytes gốc vào bộ nhớ trước (nút Backup / Rollback ở Phase 6).</p>
         <dl class="mu-stat-grid" id="mu-asset-stats">
@@ -521,6 +529,7 @@
       <button type="button" class="mu-btn" data-cam="right" title="Nhìn từ phải">Phải</button>
       <button type="button" class="mu-btn" data-cam="top" title="Nhìn từ trên">Trên</button>
       <button type="button" class="mu-btn" data-cam="iso" title="Phối cảnh 3D">3D</button>
+      <button type="button" class="mu-btn" id="mu-frame-btn" title="Đưa camera về vừa khung model đang tải">🎯 Vừa khung</button>
       <span class="mu-toolbar-sep" aria-hidden="true"></span>
       <button type="button" class="mu-btn" id="mu-toggle-wireframe" aria-pressed="false" title="Hiện lưới wireframe">Wireframe</button>
       <button type="button" class="mu-btn" id="mu-toggle-skeleton" aria-pressed="false" title="Hiện skeleton">Skeleton</button>
@@ -535,7 +544,7 @@
       <canvas id="meshy-engine-canvas" aria-label="Canvas engine Meshy"></canvas>
       <div class="mu-viewport-fallback">Chưa có model để hiển thị.<br>Upload file GLB / FBX hoặc bấm “Tải nhân vật mẫu” / “Tải case Hòa Thượng 3”.</div>
     </div>
-    <p class="mu-note">Kéo chuột để xoay, lăn chuột để zoom (OrbitControls). Canvas <code>#meshy-engine-canvas</code> là canvas của engine Meshy (Đội 1); khi engine chưa có, viewport ultra vẽ lên canvas riêng của nó trong cùng khung này.</p>
+    <p class="mu-note">Kéo chuột để xoay, lăn chuột để zoom (OrbitControls). Kéo-thả file GLB / FBX / OBJ thẳng vào khung này để nạp. Canvas <code>#meshy-engine-canvas</code> là canvas của engine Meshy (Đội 1); khi engine chưa có, viewport ultra vẽ lên canvas riêng của nó trong cùng khung này.</p>
   </section>
 
   <!-- ============ INSPECTOR PHẢI ============ -->
@@ -679,7 +688,7 @@
   <section class="mu-phase" id="mu-case-study">
     <h2>Case study thật: Hòa Thượng 3</h2>
     <p class="mu-note">Nhân vật Meshy thật (file gốc <code>hoathuong3_output.glb</code> 8,9 MB), rig + 9 clip keyframe, rồi nén về 1,33 MB. Clip là <strong>keyframe + IK tự sinh, KHÔNG phải mocap</strong>; đầu / cuối mỗi bài trộn về Idle để nối clip được. Đây là động tác dựng cách điệu, không thu từ võ sư.</p>
-    <p class="mu-note">⚠️ Repo này chỉ chứa mã nguồn text: file mẫu GLB/BVH/ảnh xem trước của case này không đi kèm — nút tải case sẽ báo lỗi rõ ràng, trang vẫn chạy bằng nhân vật mẫu procedural hoặc file upload của bạn.</p>
+    <p class="mu-note">Lưu ý: file mẫu Hòa Thượng 3 (GLB, 9 BVH, ảnh xem trước) không đi kèm bản này vì repo chỉ chứa file text — nút tải case sẽ báo lỗi. Dùng nhân vật mẫu procedural hoặc upload file GLB/FBX/OBJ của riêng bạn.</p>
     <img id="mu-case-img" class="mu-case-img" src="../assets/meshy-case-hoathuong3/xem_truoc_9_clip.png" alt="Xem trước 9 clip của Hòa Thượng 3" onerror="this.style.display='none'">
     <div class="mu-row">
       <button type="button" class="mu-btn mu-btn-primary" id="mu-case-load-btn">🥋 Tải GLB case vào viewport</button>
@@ -1266,6 +1275,22 @@ function wireToolbar() {
         if (r && r.ok === false) muLog('Camera ' + view + ': ' + (r.reason || 'không đổi được góc nhìn') + '.');
       } catch (e) { muLog('Camera ' + view + ' lỗi: ' + (e && e.message ? e.message : e)); }
     });
+  });
+  // Nút "Vừa khung" (sửa 2026-12-06, P0): frame lại camera theo model đang
+  // tải — engine.frameOn(charGroup ultra) trước, ultra.frameCamera sau.
+  var frameBtn = document.getElementById('mu-frame-btn');
+  if (frameBtn) frameBtn.addEventListener('click', function () {
+    try {
+      if (window.MeshyEngine && typeof window.MeshyEngine.frameOn === 'function') {
+        var r = window.MeshyEngine.frameOn();
+        if (r && r.ok === false) muLog('Vừa khung: ' + (r.reason || 'chưa có model để frame') + '.');
+        return;
+      }
+    } catch (e) { muLog('Vừa khung (engine) lỗi: ' + (e && e.message ? e.message : e)); }
+    try {
+      if (window.MeshyUltra && typeof window.MeshyUltra.frameCamera === 'function') window.MeshyUltra.frameCamera();
+      else muLog('Vừa khung: chưa có module nào sẵn — thử lại sau vài giây.');
+    } catch (e) { muLog('Vừa khung lỗi: ' + (e && e.message ? e.message : e)); }
   });
   function wireToggle(id, engineFn, ultraFn, label) {
     var btn = document.getElementById(id);
