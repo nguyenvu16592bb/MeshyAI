@@ -224,11 +224,30 @@ function firstMeshGeometry(scene) {
   return { object: found, positions: Array.from(pos), indices: idx ? Array.from(idx) : null, isSkinned: !!found.isSkinnedMesh };
 }
 function collectPositions(scene) {
+  // Chỉ lấy đỉnh của NHÂN VẬT (host model = charGroup), ở tọa độ WORLD —
+  // trước đây traverse cả scene nên mặt đất tròn r=2 m (CircleGeometry của
+  // ultra) làm bbox rộng 4 m: marker vai bị đặt lệch ±0,64 m, validate luôn
+  // FAIL (đo 2026-12-07: vai cách bề mặt 1,351 m). Không có model thì
+  // fallback về scene như cũ. World = matrixWorld (không cần import THREE).
+  const model = S.host?.model || null;
+  const target = model || scene || hostScene();
+  if (!target || typeof target.traverse !== 'function') return [];
+  try { target.updateMatrixWorld?.(true); } catch (e) { /* noop */ }
   const out = [];
-  scene.traverse((o) => {
+  target.traverse((o) => {
     if (!o || !o.isMesh || !o.geometry?.attributes?.position) return;
     const a = o.geometry.attributes.position.array;
-    for (let i = 0; i + 2 < a.length; i += 3) out.push([a[i], a[i + 1], a[i + 2]]);
+    const e = o.matrixWorld?.elements;
+    for (let i = 0; i + 2 < a.length; i += 3) {
+      if (e) {
+        const x = a[i], y = a[i + 1], z = a[i + 2];
+        out.push([
+          e[0] * x + e[4] * y + e[8] * z + e[12],
+          e[1] * x + e[5] * y + e[9] * z + e[13],
+          e[2] * x + e[6] * y + e[10] * z + e[14],
+        ]);
+      } else out.push([a[i], a[i + 1], a[i + 2]]);
+    }
   });
   return out;
 }
@@ -588,14 +607,23 @@ export function autoRig(opts = {}) {
   const positions = collectPositions(scene);
   const bbox = measured.bbox ? { min: measured.bbox.min, max: measured.bbox.max } : bboxOf(positions);
   const height = measured.height || (bbox.max[1] - bbox.min[1]) || 1;
+  // Bbox RIÊNG cho marker = bbox của đỉnh nhân vật (world) — measured.bbox
+  // lấy từ geometry local của cả scene nên vẫn chứa mặt đất r=2 m (rộng
+  // 4 m); dùng nó đặt marker thì vai lệch ±0,64 m (xem collectPositions).
   // 1. Giới hạn Meshy trước khi rig.
   const uploadCheck = validateUpload({ name: (hostState()?.fileName || 'model.glb'), sizeBytes: null, tris: measured.tris });
   // 2. Phân loại sinh vật từ mesh thật → đối chiếu loại rig user chọn.
   const classification = classifyCreature(positions, bbox, height);
   const typeMismatch = (rigType === 'quadruped' && classification.type !== 'quadruped')
     || ((rigType === 'humanoid' || rigType === 'chibi') && classification.type === 'quadruped');
-  // 3. Marker: tự đặt theo tỉ lệ + snap về đỉnh gần nhất, rồi validate.
-  const markers = autoPlaceMarkers(bbox, height, positions);
+  // 3. Marker: marker do user kéo (opts.markers) được dùng nguyên vẹn sau
+  // khi validate; không có thì tự đặt theo tỉ lệ + snap về đỉnh gần nhất.
+  // Bbox marker lấy từ đỉnh nhân vật (markerBbox), không dùng measured.bbox.
+  const markerBbox = positions.length ? bboxOf(positions) : bbox;
+  const markers = (opts.markers && typeof opts.markers === 'object' && Object.keys(opts.markers).length)
+    ? opts.markers
+    : autoPlaceMarkers(markerBbox, height, positions);
+  const markerSource = (opts.markers && typeof opts.markers === 'object' && Object.keys(opts.markers).length) ? 'user' : 'auto';
   const markerCheck = validateMarkers(markers, positions);
   const attempt = recordMarkerAttempt(S.markerAttempts, markerCheck.ok);
   S.markerAttempts = attempt.attempts;
@@ -615,7 +643,7 @@ export function autoRig(opts = {}) {
     uploadCheck: { ok: uploadCheck.ok, fatal: uploadCheck.fatal, checks: uploadCheck.checks },
     classification,
     typeMismatch: typeMismatch ? `Loại rig chọn (${rigType}) khác phân loại đo được (${classification.type}: ${classification.reason}) — kiểm tra lại trước khi rig.` : null,
-    markers: { total: MARKER_TOTAL, groups: MARKER_GROUPS.map((g) => ({ id: g.id, label: MARKER_NAMES_VI[g.id] || g.label, color: g.color, guide: g.guide })), placed: markers, valid: markerCheck.ok, errors: markerCheck.errors, attempt },
+    markers: { total: MARKER_TOTAL, source: markerSource, groups: MARKER_GROUPS.map((g) => ({ id: g.id, label: MARKER_NAMES_VI[g.id] || g.label, color: g.color, guide: g.guide })), placed: markers, valid: markerCheck.ok, errors: markerCheck.errors, attempt },
     bones: { count: bones.count, reason: bones.reason || null },
     mapping: { mapped: Object.keys(mapping.map || {}).length - (mapping.unmapped || []).length, total: Object.keys(mapping.map || {}).length, unmapped: mapping.unmapped || [] },
     mixamoNameCheck: nameCheck,
@@ -709,8 +737,10 @@ export async function playLayers(opts = {}) {
   for (const l of active) {
     const sel = selectClip(l.clipId);
     if (!sel.ok) { results.push({ layer: l.id, ok: false, reason: sel.reason }); continue; }
-    const r = await playProceduralClip(sel.clip, { speed: l.speed, loop: l.loop });
-    results.push({ layer: l.id, clip: l.clipId, ...r, weight: l.weight, note: 'Weight layer áp qua action.setEffectiveWeight khi có THREE — playProceduralClip của Đội C chưa set weight, xem ghi chú.' });
+    // Weight layer áp THẬT qua action.setEffectiveWeight (playProceduralClip
+    // đã set weight từ 2026-12-07) + crossfade theo crossfadeSec của layer.
+    const r = await playProceduralClip(sel.clip, { speed: l.speed, loop: l.loop, weight: l.weight, blendSec: l.crossfadeSec });
+    results.push({ layer: l.id, clip: l.clipId, ...r, weight: l.weight, weightApplied: r.ok === true && typeof r.weight === 'number' ? r.weight : null, note: r.ok ? `Weight ${l.weight} đã áp qua action.setEffectiveWeight; crossfade ${r.blendSec}s.` : (r.reason || '') });
   }
   return { ok: results.some((r) => r.ok), results, note: 'Crossfade giữa 2 clip: dùng transitionTo(state, {blendSec}) của state machine (fade 0.25s mặc định) hoặc crossfadeClips() bên dưới.' };
 }
@@ -898,6 +928,24 @@ export async function applyFootLock(clipArg, opts = {}) {
 }
 
 // --- Import BVH: parse text thật → THREE.AnimationClip phát lên model đã rig.
+// --- Import BVH: parse text thật → THREE.AnimationClip phát lên model đã rig.
+// Chuẩn hóa tên xương theo scene thật: BVH dùng tên 'mixamorig:Hips'
+// (có dấu ':') trong khi GLB case lược dấu thành 'mixamorigHips' — không
+// resolve thì track không bind, clip "phát" mà nhân vật đứng yên
+// (đo 2026-12-07). Đổi đơn vị cm→m cho track position khi phát hiện BVH
+// dùng cm (Hips y ~60 cm): không đổi thì nhân vật bay lên y≈60 m.
+function normalizeBvhBoneName(name) {
+  return String(name || '').replace(/\s/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
+}
+function resolveBvhBoneName(scene, name) {
+  if (!scene || typeof scene.traverse !== 'function') return name;
+  const norm = normalizeBvhBoneName(name);
+  let found = null;
+  scene.traverse((o) => {
+    if (!found && o && o.name && normalizeBvhBoneName(o.name) === norm) found = o.name;
+  });
+  return found || name;
+}
 export function importBvhText(text, fileName = 'motion.bvh') {
   const { parsed, fuzzy, notes } = parseBVH(text, fileName);
   const anim = parsed.animations[0];
@@ -915,18 +963,46 @@ export function bvhToThreeClip(parsed, opts = {}) {
   const anim = parsed?.animations?.[0];
   if (!anim) return { ok: false, reason: 'no_anim', message: 'Dữ liệu BVH đã parse không có animation nào.' };
   const nameMap = opts.nameMap || null; // {bvhBoneName: threeBoneName}
+  const scene = opts.scene || hostScene();
+  // Phát hiện đơn vị cm: track position của root (Hips) có |y| lớn nhất
+  // > 5 m thì chắc chắn là cm (người thật Hips y < 2 m) → ×0,01.
+  let posScale = 1;
+  let posUnit = 'm';
+  const rootPosTrack = (anim.tracks || []).find((t) => t.name.endsWith('.position'));
+  if (rootPosTrack && Array.isArray(rootPosTrack.values)) {
+    let maxAbsY = 0;
+    for (let i = 1; i < rootPosTrack.values.length; i += 3) {
+      const a = Math.abs(rootPosTrack.values[i]);
+      if (a > maxAbsY) maxAbsY = a;
+    }
+    if (maxAbsY > 5) { posScale = 0.01; posUnit = 'cm'; }
+  }
   const tracks = [];
+  const unresolved = [];
+  const colonNames = [];
   for (const t of anim.tracks) {
     const dot = t.name.lastIndexOf('.');
     const bone = t.name.slice(0, dot), prop = t.name.slice(dot + 1);
-    const mapped = nameMap?.[bone] || bone;
+    const mapped = nameMap?.[bone] || resolveBvhBoneName(scene, bone);
+    // Chỉ báo unresolved / colon khi xương CÓ trong scene để đối chiếu:
+    // xương BVH không có trong scene giả/thật thì giữ tên gốc (unresolved),
+    // không tính là colon (vì chưa resolve được vào xương nào).
+    let foundInScene = false;
+    if (scene) scene.traverse((o) => { if (o && o.name === mapped) foundInScene = true; });
+    if (scene && !foundInScene) unresolved.push(bone);
+    // Tên xương có ':' KHÔNG BAO GIỜ bind được trong three.js r160
+    // (PropertyBinding.parseTrackName coi ':' là dấu phân tách thư mục).
+    if (foundInScene && mapped.includes(':')) colonNames.push(mapped);
     const trackName = `${mapped}.${prop}`;
     if (prop === 'quaternion') tracks.push(new THREE.QuaternionKeyframeTrack(trackName, t.times, t.values));
-    else if (prop === 'position') tracks.push(new THREE.VectorKeyframeTrack(trackName, t.times, t.values));
+    else if (prop === 'position') {
+      const values = posScale === 1 ? t.values : Float32Array.from(t.values, (v) => v * posScale);
+      tracks.push(new THREE.VectorKeyframeTrack(trackName, t.times, values));
+    }
   }
   if (!tracks.length) return { ok: false, reason: 'no_tracks', message: 'BVH không có track nào dựng được.' };
   const clip = new THREE.AnimationClip(anim.name, anim.duration, tracks);
-  return { ok: true, clip, tracks: tracks.length, duration: anim.duration };
+  return { ok: true, clip, tracks: tracks.length, duration: anim.duration, posUnit, posScale, unresolvedBones: unresolved, colonNames: [...new Set(colonNames)] };
 }
 export async function importHoathuongBvh(clipName) {
   const file = HOATHUONG_BVH_FILES.find((f) => f.replace(/\.bvh$/i, '') === clipName) || `${clipName}.bvh`;
@@ -1405,6 +1481,7 @@ export function initFeaturesPanel(mount) {
   mkBtn('4. Export GLB + round-trip validation', () => exportGlbValidated({}));
   mkBtn('5. Thư viện clip (81 procedural)', () => Promise.resolve(getClipLibrary()));
   mkBtn('6. 9 clip Hòa Thượng 3', () => Promise.resolve(getHoathuongClips()));
+  mkBtn('7. Foot lock IK (đo trượt chân trước/sau thật)', () => applyFootLock(null, {}));
   const apiBtn = el('button', 'mu-ghost', 'Meshy API: trạng thái tính năng (adapter — không gọi API)');
   apiBtn.onclick = () => {
     const ad = createMeshyAdapter();

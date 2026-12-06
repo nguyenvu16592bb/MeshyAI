@@ -663,49 +663,101 @@ async function loadFile(file) {
 // ---------------------------------------------------------------- loadSample
 // Nhân vật mẫu procedural: đầu + cổ + thân + tay/chân tách rời, A-pose
 // (tay dang ~30° so với thân, tay tách thân để demo rig), chân chạm y=0.
+//
+// CÓ XƯƠNG THẬT (sửa 2026-12-07, mục tồn 1): 22 xương THREE.Bone tên
+// Mixamo đã lược dấu ':' (mixamorigHips/Spine/Spine2/Neck/Head/Shoulder/
+// Arm/ForeArm/Hand/UpLeg/Leg/Foot/ToeBase 2 bên — như GLB case) — mesh
+// được parent vào xương (tay chia upper/forearm + bàn tay, chân chia đùi/
+// cẳng + bàn chân) nên clip xoay xương làm mesh cử động thật. A-pose được tạo BẰNG VỊ TRÍ xương
+// (khuỷu/cổ tay lệch ra ngoài), quaternion nghỉ = identity, để clip
+// procedural (góc tuyệt đối quanh trục) phát đúng như trên case Mixamo.
+// Kèm 4 clip procedural thật (Idle/Walk/Run/Attack, từ js/packs.js qua
+// buildThreeClipFromProcedural) — nút ▶ phát được ngay, timeline không
+// còn báo "Model này không có clip nào để phát".
+const SAMPLE_CLIP_IDS = [
+  { id: 'basic_idle', name: 'Idle' },
+  { id: 'basic_walk', name: 'Walk' },
+  { id: 'basic_run', name: 'Run' },
+  { id: 'basic_attack', name: 'Attack' },
+];
 function buildSampleGroup() {
   const g = new THREE.Group();
   const skin = new THREE.MeshStandardMaterial({ color: 0xe8b98a, roughness: 0.75 });
   const shirt = new THREE.MeshStandardMaterial({ color: 0x7b5cff, roughness: 0.8 });
   const pants = new THREE.MeshStandardMaterial({ color: 0x2f3b52, roughness: 0.85 });
-  const add = (geo, mat, x, y, z, rz = 0, rx = 0) => {
+  const bone = (name, x, y, z, parent) => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    (parent || g).add(b);
+    return b;
+  };
+  const H = 1.7;
+  const headR = 0.11;
+  const armAng = THREE.MathUtils.degToRad(30); // A-pose: tay dang 30°
+  const armSeg = 0.31; // mỗi đoạn tay (upper/forearm) dài 0,31 m
+  const armDX = Math.sin(armAng) * armSeg;
+  const armDY = -Math.cos(armAng) * armSeg;
+  // --- Xương (22 xương, rest quaternion = identity) ---
+// Tên xương KHÔNG dấu ':' (mixamorigHips, mixamorigLeftArm…) — đúng như
+// GLB case: three.js r160 coi ':' là dấu phân tách thư mục trong tên
+// track (PropertyBinding.parseTrackName — 'mixamorig:LeftArm' bị đọc thành
+// thư mục 'mixamorig:' + node 'LeftArm') nên track tên có ':' KHÔNG BAO
+// GIỜ bind được vào xương (đo 2026-12-07: 5/5 binding node null, mixer
+// chạy nhưng xương đứng yên). buildThreeClipFromProcedural resolve tên
+// theo scene nên tên lược vẫn khớp map procedural.
+  const hips = bone('mixamorigHips', 0, 0.95, 0, g);
+  const spine = bone('mixamorigSpine', 0, 0.15, 0, hips); // y 1,10
+  const spine2 = bone('mixamorigSpine2', 0, 0.16, 0, spine); // y 1,26
+  const neck = bone('mixamorigNeck', 0, 0.12, 0, spine2); // y 1,38
+  const head = bone('mixamorigHead', 0, 0.09, 0, neck); // y 1,47
+  bone('mixamorigHeadTop_End', 0, 0.12, 0, head); // y 1,59
+  const sideBones = {};
+  for (const side of [-1, 1]) {
+    const L = side < 0 ? 'Left' : 'Right';
+    const sh = bone(`mixamorig${L}Shoulder`, side * 0.22, 0.12, 0, spine2); // y 1,38
+    const arm = bone(`mixamorig${L}Arm`, 0, 0, 0, sh);
+    const fore = bone(`mixamorig${L}ForeArm`, armDX, armDY, 0, arm); // khuỷu y 1,11
+    const hand = bone(`mixamorig${L}Hand`, armDX, armDY, 0, fore); // cổ tay y 0,84
+    const upLeg = bone(`mixamorig${L}UpLeg`, side * 0.09, -0.05, 0, hips); // y 0,90
+    const leg = bone(`mixamorig${L}Leg`, 0, -0.45, 0, upLeg); // gối y 0,45
+    const foot = bone(`mixamorig${L}Foot`, 0, -0.42, 0, leg); // cổ chân y 0,03
+    bone(`mixamorig${L}ToeBase`, 0, -0.015, 0.08, foot);
+    sideBones[side] = { sh, arm, fore, hand, upLeg, leg, foot };
+  }
+  // --- Mesh (parent vào xương, vị trí local theo xương) ---
+  const addTo = (parent, geo, mat, x, y, z, rz = 0, rx = 0) => {
     const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.rotation.z = rz;
     m.rotation.x = rx;
-    g.add(m);
+    parent.add(m);
     return m;
   };
-  const H = 1.7;
-  const headR = 0.11;
-  add(new THREE.SphereGeometry(headR, 24, 18), skin, 0, H - headR, 0); // đầu
-  add(new THREE.CylinderGeometry(0.045, 0.05, 0.09, 12), skin, 0, H - headR * 2 - 0.045, 0); // cổ
-  add(new THREE.CapsuleGeometry(0.16, 0.42, 6, 16), shirt, 0, 1.08, 0); // thân
-  const armLen = 0.62;
-  const armAng = THREE.MathUtils.degToRad(30); // A-pose: tay dang 30°
+  addTo(head, new THREE.SphereGeometry(headR, 24, 18), skin, 0, 0.12, 0); // đầu (tâm y 1,59)
+  addTo(neck, new THREE.CylinderGeometry(0.045, 0.05, 0.09, 12), skin, 0, 0.055, 0); // cổ (tâm y 1,435)
+  addTo(spine, new THREE.CapsuleGeometry(0.16, 0.42, 6, 16), shirt, 0, -0.02, 0); // thân (tâm y 1,08)
   for (const side of [-1, 1]) {
-    // Tay tách thân: vai bắt đầu ngoài mép thân (x = ±0.22), không dính thân.
-    const shoulderX = side * 0.22;
-    const shoulderY = 1.38;
-    const arm = add(new THREE.CapsuleGeometry(0.045, armLen, 4, 12), skin,
-      shoulderX + side * Math.sin(armAng) * armLen / 2,
-      shoulderY - Math.cos(armAng) * armLen / 2, 0, side * armAng);
-    void arm;
-    add(new THREE.SphereGeometry(0.05, 12, 10), skin, // bàn tay
-      shoulderX + side * Math.sin(armAng) * armLen,
-      shoulderY - Math.cos(armAng) * armLen, 0);
-    const leg = add(new THREE.CapsuleGeometry(0.06, 0.72, 4, 12), pants,
-      side * 0.09, 0.45, 0);
-    void leg;
-    add(new THREE.BoxGeometry(0.09, 0.05, 0.22), pants, side * 0.09, 0.025, 0.05); // bàn chân
+    const { arm, fore, hand, upLeg, leg, foot } = sideBones[side];
+    // Cánh tay trên: capsule dọc theo hướng xương (nghiêng 30°).
+    addTo(arm, new THREE.CapsuleGeometry(0.045, armSeg - 0.09, 4, 12), skin,
+      armDX / 2, armDY / 2, 0, side * armAng);
+    // Cẳng tay: capsule dọc theo hướng xương.
+    addTo(fore, new THREE.CapsuleGeometry(0.04, armSeg - 0.08, 4, 12), skin,
+      armDX / 2, armDY / 2, 0, side * armAng);
+    addTo(hand, new THREE.SphereGeometry(0.05, 12, 10), skin, 0, -0.03, 0); // bàn tay
+    addTo(upLeg, new THREE.CapsuleGeometry(0.06, 0.33, 4, 12), pants, 0, -0.225, 0); // đùi (0,90..0,45)
+    addTo(leg, new THREE.CapsuleGeometry(0.05, 0.30, 4, 12), pants, 0, -0.20, 0); // cẳng (0,45..0,05)
+    addTo(foot, new THREE.BoxGeometry(0.09, 0.05, 0.22), pants, 0, -0.005, 0.05); // bàn chân
   }
+  void H;
   return g;
 }
 async function loadSample() {
   const token = ++S.loadToken;
   backupCurrent('trước khi tạo nhân vật mẫu');
   setPhase('Processing', 'Đang tạo nhân vật mẫu procedural');
-  log('Tạo nhân vật mẫu procedural (A-pose, tay tách thân).');
+  log('Tạo nhân vật mẫu procedural (A-pose, tay tách thân, 22 xương Mixamo + 4 clip).');
   try {
     clearCharacter();
     if (isCancelled(token)) {
@@ -714,8 +766,25 @@ async function loadSample() {
       return { ok: false, reason: 'cancelled' };
     }
     const g = buildSampleGroup();
-    const st = adoptModel(g, [], 'nhan-vat-mau-procedural', 'sample', null);
-    setPhase('Completed', `${SAMPLE_NOTE} Cao 1,70 m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · 0 xương · 0 clip`);
+    // Dựng 4 clip procedural thật cho nhân vật mẫu (Idle/Walk/Run/Attack).
+    let sampleClips = [];
+    try {
+      const rig = await import('./meshy-ultra-rig.js');
+      const packs = await import('./packs.js');
+      for (const def of SAMPLE_CLIP_IDS) {
+        const base = rig.listClips().find((c) => c.id === def.id);
+        if (!base) { log(`Nhân vật mẫu: không tìm thấy clip procedural "${def.id}" trong packs.`); continue; }
+        const proc = packs.generateProceduralClip(base);
+        proc.name = def.name;
+        const built = rig.buildThreeClipFromProcedural(THREE, proc, g);
+        if (built.ok) sampleClips.push(built.clip);
+        else log(`Nhân vật mẫu: không dựng được clip ${def.name} (${built.reason}).`);
+      }
+    } catch (e) {
+      log(`Nhân vật mẫu: không dựng được clip procedural (${e.message}) — vẫn nạp model 22 xương, 0 clip.`);
+    }
+    const st = adoptModel(g, sampleClips, 'nhan-vat-mau-procedural', 'sample', null);
+    setPhase('Completed', `${SAMPLE_NOTE} Cao 1,70 m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}`);
     log(SAMPLE_NOTE);
     return { ok: true, state: st };
   } catch (err) {
@@ -725,21 +794,33 @@ async function loadSample() {
 }
 
 // ---------------------------------------------------------------- loadCase
-async function loadCase() {
+// Nạp 1 case học rig (mặc định Hòa Thượng 3). Tra bảng RIG_CASES (rig.js) để
+// lấy URL/file/dung lượng — chỉ dùng số liệu đã biết; file .glb chỉ chạy
+// local (assets/meshy-case-*/), không đi kèm bản text-only trên Pages.
+async function loadCase(caseId = 'hoathuong3') {
+  let c = null;
+  try {
+    const rig = await import('./meshy-ultra-rig.js');
+    c = rig.RIG_CASES?.[caseId] || null;
+  } catch (e) { /* fallback HT3 bên dưới */ }
+  const caseUrl = c ? c.url : CASE_URL;
+  const caseSize = c ? c.bytes : CASE_SIZE_BYTES;
+  const caseFile = c ? c.file : 'hoathuong_rig_anim.glb';
+  const caseName = c ? c.name : 'Hòa Thượng 3';
   const token = ++S.loadToken;
-  backupCurrent('trước khi tải case Hòa thượng');
-  setPhase('Queued', 'Đã xếp hàng: case Hòa thượng (hoathuong_rig_anim.glb)');
-  log(`Xếp hàng tải case Hòa thượng: ${CASE_URL} (${fmtBytes(CASE_SIZE_BYTES)}, 9 clip, 59 xương Mixamo).`);
-  setPhase('Processing', 'Đang tải case Hòa thượng');
-  progressStart('Đang tải case Hòa thượng', CASE_SIZE_BYTES);
+  backupCurrent(`trước khi tải case ${caseName}`);
+  setPhase('Queued', `Đã xếp hàng: case ${caseName} (${caseFile})`);
+  log(`Xếp hàng tải case ${caseName}: ${caseUrl} (${fmtBytes(caseSize)}, ${c ? `${c.clips} clip` : '9 clip'}, ${c && typeof c.bones === 'number' ? `${c.bones} xương` : 'số xương chưa đo'}).`);
+  setPhase('Processing', `Đang tải case ${caseName}`);
+  progressStart(`Đang tải case ${caseName}`, caseSize);
   let buf;
   try {
-    const res = await fetch(CASE_URL);
-    if (!res.ok) throw new Error(`Máy chủ trả HTTP ${res.status} — kiểm tra đường dẫn ${CASE_URL}.`);
-    const total = Number(res.headers.get('content-length')) || CASE_SIZE_BYTES;
+    const res = await fetch(caseUrl);
+    if (!res.ok) throw new Error(`Máy chủ trả HTTP ${res.status} — kiểm tra đường dẫn ${caseUrl}.`);
+    const total = Number(res.headers.get('content-length')) || caseSize;
     if (!res.body) {
       buf = await res.arrayBuffer();
-      progressSet(total, total, 'Đã tải xong case Hòa thượng');
+      progressSet(total, total, `Đã tải xong case ${caseName}`);
     } else {
       const reader = res.body.getReader();
       const chunks = [];
@@ -754,22 +835,22 @@ async function loadCase() {
         if (done) break;
         chunks.push(value);
         received += value.length;
-        progressSet(received, total, 'Đang tải case Hòa thượng');
+        progressSet(received, total, `Đang tải case ${caseName}`);
         void startedAt;
       }
       buf = new Uint8Array(received);
       let off = 0;
-      for (const c of chunks) { buf.set(c, off); off += c.length; }
+      for (const chunk of chunks) { buf.set(chunk, off); off += chunk.length; }
       buf = buf.buffer;
     }
   } catch (err) {
     if (err.code === 'cancelled' || S.cancelRequested) {
-      setPhase('Cancelled', 'Đã hủy khi đang tải case Hòa thượng.');
-      log('Đã hủy tải case Hòa thượng.');
+      setPhase('Cancelled', `Đã hủy khi đang tải case ${caseName}.`);
+      log(`Đã hủy tải case ${caseName}.`);
       hideProgress();
       return { ok: false, reason: 'cancelled' };
     }
-    fail(`Không tải được case Hòa thượng (${CASE_URL}).`, err);
+    fail(`Không tải được case ${caseName} (${caseUrl}). File case chỉ chạy local (assets/meshy-case-*/), không đi kèm bản text-only trên GitHub Pages — tải file .glb về máy rồi dùng nút Upload file.`, err);
     return { ok: false, reason: 'fetch_error', error: err };
   }
   if (isCancelled(token)) {
@@ -777,18 +858,18 @@ async function loadCase() {
     hideProgress();
     return { ok: false, reason: 'cancelled' };
   }
-  progressSet(CASE_SIZE_BYTES, CASE_SIZE_BYTES, 'Đang phân tích case Hòa thượng');
-  setPhase('Processing', 'Đang phân tích case Hòa thượng');
+  progressSet(caseSize, caseSize, `Đang phân tích case ${caseName}`);
+  setPhase('Processing', `Đang phân tích case ${caseName}`);
   let parsed;
   try {
-    parsed = await parseModelBytes(buf, 'hoathuong_rig_anim.glb', token);
+    parsed = await parseModelBytes(buf, caseFile, token);
   } catch (err) {
     if (err.code === 'cancelled' || S.cancelRequested) {
       setPhase('Cancelled', 'Đã hủy khi đang phân tích case.');
       hideProgress();
       return { ok: false, reason: 'cancelled' };
     }
-    fail('Không phân tích được file case Hòa thượng.', err);
+    fail(`Không phân tích được file case ${caseName}.`, err);
     return { ok: false, reason: 'parse_error', error: err };
   }
   if (isCancelled(token)) {
@@ -797,20 +878,32 @@ async function loadCase() {
     return { ok: false, reason: 'cancelled' };
   }
   clearCharacter();
-  const st = adoptModel(parsed.object, parsed.animations, 'hoathuong_rig_anim.glb', 'case', buf);
-  // Đối chiếu 9 clip đo thật với bảng kỳ vọng — lệch thì báo log, không bịa số.
-  const got = new Map(st.clipNames.map((n, i) => [n, S.clips[i]?.duration]));
-  const missing = CASE_CLIPS_EXPECTED.filter((c) => !got.has(c.name)).map((c) => c.name);
-  const wrongDur = CASE_CLIPS_EXPECTED.filter((c) => {
-    const d = got.get(c.name);
-    return d != null && Math.abs(d - c.duration) > 0.05;
-  }).map((c) => `${c.name} (đo ${got.get(c.name)?.toFixed(3)}s, kỳ vọng ${c.duration}s)`);
-  if (missing.length) log(`Cảnh báo case: thiếu clip so với kỳ vọng: ${missing.join(', ')}.`);
-  if (wrongDur.length) log(`Cảnh báo case: thời lượng lệch kỳ vọng: ${wrongDur.join('; ')}.`);
-  progressDone('Đã tải xong case Hòa thượng');
-  setPhase('Completed', `Case Hòa thượng — cao ${st.heightM.toFixed(2)} m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương Mixamo · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}. ${CASE_CLIP_NOTE}`);
-  log(CASE_CLIP_NOTE);
+  const st = adoptModel(parsed.object, parsed.animations, caseFile, 'case', buf);
+  S.caseId = caseId; // case đang nạp — renderClipList dùng để chọn ghi chú đúng
+  // Đối chiếu 9 clip đo thật với bảng kỳ vọng — CHỈ cho Hòa Thượng 3 (case
+  // duy nhất đã đo đủ); các case khác chưa có thời lượng chuẩn, không check.
+  if (caseId === 'hoathuong3') {
+    const got = new Map(st.clipNames.map((n, i) => [n, S.clips[i]?.duration]));
+    const missing = CASE_CLIPS_EXPECTED.filter((cc) => !got.has(cc.name)).map((cc) => cc.name);
+    const wrongDur = CASE_CLIPS_EXPECTED.filter((cc) => {
+      const d = got.get(cc.name);
+      return d != null && Math.abs(d - cc.duration) > 0.05;
+    }).map((cc) => `${cc.name} (đo ${got.get(cc.name)?.toFixed(3)}s, kỳ vọng ${cc.duration}s)`);
+    if (missing.length) log(`Cảnh báo case: thiếu clip so với kỳ vọng: ${missing.join(', ')}.`);
+    if (wrongDur.length) log(`Cảnh báo case: thời lượng lệch kỳ vọng: ${wrongDur.join('; ')}.`);
+  }
+  const clipNote = caseId === 'hoathuong3' ? CASE_CLIP_NOTE : 'Clip chưa đối chiếu thời lượng (chưa đo — chờ bảng so sánh 4 case).';
+  progressDone(`Đã tải xong case ${caseName}`);
+  setPhase('Completed', `Case ${caseName} — cao ${st.heightM.toFixed(2)} m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương Mixamo · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}. ${clipNote}`);
+  log(clipNote);
   return { ok: true, state: st };
+}
+
+// Nạp case học rig theo id ('hoathuong3' | 'tangnhan1' | 'lenhhoxung' |
+// 'hoathuong4') — dùng cho mục "Case học rig" ở tab Rig (rig.js gọi qua
+// dynamic import). Trả về cùng dạng {ok, state} như loadCase.
+export async function loadRigCase(caseId) {
+  return loadCase(caseId);
 }
 
 // ---------------------------------------------------------------- clip list
@@ -823,16 +916,20 @@ function renderClipList() {
       : '<li class="mu-clip-empty">Chưa có model — tải file, nhân vật mẫu hoặc case Hòa thượng để xem clip.</li>';
     return;
   }
+  // Ghi chú clip: chỉ HT3 đã đo đủ mới dùng CASE_CLIP_NOTE; case khác chưa đo.
+  const caseClipNote = S.sourceKind === 'case'
+    ? (S.caseId === 'hoathuong3' ? CASE_CLIP_NOTE : 'Clip chưa đối chiếu thời lượng (chưa đo — chờ bảng so sánh 4 case).')
+    : '';
   el.innerHTML = S.clips.map((c) => {
-    const expected = S.sourceKind === 'case'
+    const expected = S.sourceKind === 'case' && S.caseId === 'hoathuong3'
       ? CASE_CLIPS_EXPECTED.find((e) => e.name === c.name) : null;
     const dur = c.duration;
     const durText = fmtDur(dur);
     const note = expected ? ` · kỳ vọng ${fmtDur(expected.duration)}` : '';
     const active = S.currentClip === c.name ? ' mu-clip-active' : '';
-    return `<li><button type="button" class="mu-clip-item${active}" data-clip="${c.name.replace(/"/g, '&quot;')}" title="${c.name} — ${durText}${S.sourceKind === 'case' ? ` · ${CASE_CLIP_NOTE}` : ''}">${c.name} <span class="mu-clip-dur">${durText}${note}</span></button></li>`;
+    return `<li><button type="button" class="mu-clip-item${active}" data-clip="${c.name.replace(/"/g, '&quot;')}" title="${c.name} — ${durText}${S.sourceKind === 'case' ? ` · ${caseClipNote}` : ''}">${c.name} <span class="mu-clip-dur">${durText}${note}</span></button></li>`;
   }).join('') + (S.sourceKind === 'case'
-    ? `<li class="mu-clip-note">${CASE_CLIP_NOTE}</li>` : '');
+    ? `<li class="mu-clip-note">${caseClipNote}</li>` : '');
 }
 function onClipListClick(e) {
   const btn = e.target?.closest?.('[data-clip]');
@@ -1211,12 +1308,33 @@ function getState() {
   return measureState();
 }
 
+// Đăng ký thêm 1 clip THREE.AnimationClip vào danh sách clip của model
+// đang mở (BVH import, clip procedural, clip T2M gộp...). Trùng tên thì
+// thay thế clip cũ (để phát BVH cùng tên với clip GLB mà không nhân đôi
+// danh sách). Clip đăng ký xong phát được qua playClip/timeline như clip
+// gốc của model. Trả về { ok, name, clips }.
+function registerClip(clip) {
+  if (!clip || typeof clip.name !== 'string' || !Array.isArray(clip.tracks)) {
+    return { ok: false, reason: 'bad_clip', message: 'Clip không hợp lệ (cần THREE.AnimationClip có name + tracks).' };
+  }
+  if (!S.loaded || !charGroup) {
+    return { ok: false, reason: 'no_model', message: 'Chưa có model — nạp model/case trước khi đăng ký clip.' };
+  }
+  const idx = S.clips.findIndex((c) => c.name === clip.name);
+  if (idx >= 0) S.clips[idx] = clip; else S.clips.push(clip);
+  renderClipList();
+  log(`Đã đăng ký clip "${clip.name}" (${clip.duration.toFixed(2)}s, ${clip.tracks.length} track) — danh sách hiện có ${S.clips.length} clip.`);
+  return { ok: true, name: clip.name, duration: clip.duration, tracks: clip.tracks.length, clips: S.clips.map((c) => c.name) };
+}
+
 // ---------------------------------------------------------------- public API
 const MeshyUltra = {
   init,
   loadFile,
   loadSample,
   loadCase,
+  loadRigCase,
+  registerClip, // đăng ký clip ngoài (BVH / procedural / T2M) vào danh sách clip
   playClip,
   pause: pauseClip,
   play: resumeClip,

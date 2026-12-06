@@ -188,6 +188,21 @@
   .mu-phase { padding: 12px; }
   .mu-table { min-width: 520px; }
 }
+/* ============ MOBILE ≤1023px — sửa che phủ (mục tồn 4, 2026-12-07) ============ */
+/* Khung hẹp (1 cột): timeline KHÔNG cần stacking context nữa (sidebar
+   không sticky ở mobile) — bỏ position/z-index để timeline không thể đè
+   lên nút "Thêm layer" hay bất kỳ nút nào phía dưới khi cuộn. Nút rig
+   (FK→IK, two-bone IK, Run của State Machine) + combobox layer luôn đủ
+   44px chạm và xuống dòng thay vì tràn/che nhau. */
+@media (max-width: 1023px) {
+  .mu-timeline-zone { position: static; z-index: auto; }
+  .mu-sidebar, .mu-inspector { position: static; max-height: none; overflow-y: visible; }
+  #mu-rig-mount .mu-rig button { min-height: 44px; }
+  #mu-rig-mount .mu-rig .mu-row { flex-wrap: wrap; }
+  #mu-layer-clip { min-height: 44px; width: 100%; }
+  #mu-layer-add, #mu-layer-play { min-height: 44px; }
+  .mu-viewport { z-index: 0; }
+}
 /* ============ REDESIGN 2026-12-06 — header bar, nút phụ, danger zone, settings ============ */
 /* CSS bổ sung nằm ở cuối <style> trong chính file này (css/meshy-pipeline.css
    chỉ có class mp-* của trang pipeline, không có rule mu-* nào nên không sửa ở đó). */
@@ -453,6 +468,7 @@
     <div class="mu-tab-panel" id="mu-tab-library" role="tabpanel" hidden>
       <section class="mu-phase" aria-label="Thư viện">
         <h2>Library</h2>
+        <div id="mu-anim-library"><p class="mu-note">Đang chờ js/meshy-ultra-rig.js… (nếu module chưa load, mục này chỉ hiện dòng này).</p></div>
         <p class="mu-note">Thư viện prompt đầy đủ (14 prompt) ở cuối trang. Bấm tên prompt để cuộn tới và copy.</p>
         <div class="mu-row" id="mu-library-index">
           <button type="button" class="mu-btn" data-scroll-target="mu-prompt-master">Master prompt nhân vật</button>
@@ -688,12 +704,12 @@
   <section class="mu-phase" id="mu-case-study">
     <h2>Case study thật: Hòa Thượng 3</h2>
     <p class="mu-note">Nhân vật Meshy thật (file gốc <code>hoathuong3_output.glb</code> 8,9 MB), rig + 9 clip keyframe, rồi nén về 1,33 MB. Clip là <strong>keyframe + IK tự sinh, KHÔNG phải mocap</strong>; đầu / cuối mỗi bài trộn về Idle để nối clip được. Đây là động tác dựng cách điệu, không thu từ võ sư.</p>
-    <p class="mu-note">Lưu ý: file mẫu Hòa Thượng 3 (GLB, 9 BVH, ảnh xem trước) không đi kèm bản này vì repo chỉ chứa file text — nút tải case sẽ báo lỗi. Dùng nhân vật mẫu procedural hoặc upload file GLB/FBX/OBJ của riêng bạn.</p>
     <img id="mu-case-img" class="mu-case-img" src="../assets/meshy-case-hoathuong3/xem_truoc_9_clip.png" alt="Xem trước 9 clip của Hòa Thượng 3" onerror="this.style.display='none'">
     <div class="mu-row">
       <button type="button" class="mu-btn mu-btn-primary" id="mu-case-load-btn">🥋 Tải GLB case vào viewport</button>
       <a class="mu-btn" href="../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb" download="hoathuong_rig_anim.glb">⬇ Tải hoathuong_rig_anim.glb (1.332.924 B)</a>
     </div>
+    <p class="mu-note">Đã có thêm 3 case mới (Tăng Nhân 1, Lệnh Hồ Xung, Hòa Thượng 4) — xem bảng so sánh 4 case, nạp thử và áp quy tắc ở tab <strong>Rig</strong> → mục <strong>"Case học rig"</strong>. File .glb các case chỉ chạy local, không đi kèm bản text-only trên Pages.</p>
 
     <h3>9 clip — thời lượng</h3>
     <div class="mu-table-wrap">
@@ -829,7 +845,7 @@
 <h2>Theo đúng mô tả ChatGPT</h2>
 <p class="mu-note">Đối chiếu 1-1 với bản mô tả ChatGPT <a href="https://chatgpt.com/share/6b152ab7-a090-83ec-9f95-b374e02d2cba" target="_blank" rel="noopener">MODEL ANIMATOR AI PRO + Ultra Pro</a> (share ChatGPT, đã đọc trong chat chính). Mỗi mục ChatGPT → 1 dòng, chỉ 4 mức trạng thái — <strong>không ghi mục nào là "xong" khi chưa chạy thật</strong>. Bằng chứng: kiểm chứng Đội 4 (headless, 2026-12-06) + test node trong repo.</p>
 <p class="mu-note"><strong>Giới hạn nguồn:</strong> link share chỉ tải lại được tiêu đề (trang ChatGPT render bằng JS) nên bảng dưới đối chiếu theo tóm tắt chi tiết đã đọc trong chat chính. Bản 1 ghi 24 mục — bảng tách thành 27 mục và tách mục Import/Export thành 6 dòng (trạng thái khác nhau), tổng 32 dòng. Bản 2 ghi 37 mục / 20 PART — bảng đối chiếu 31 mục đã nêu rõ trong tóm tắt; 6 mục còn lại chưa đối chiếu được, không bịa.</p>
-<p class="mu-note" id="mu-chatgpt-summary">Tổng 63 dòng đối chiếu: <strong>4 Chạy thật</strong> · 41 Chạy local giới hạn · 2 Cần Meshy API · 16 Chưa làm được. Acceptance test: 8 đã kiểm trong headless · 2 đã kiểm (node) · 2 chưa kiểm · 6 FAIL.</p>
+<p class="mu-note" id="mu-chatgpt-summary">Tổng 63 dòng đối chiếu: <strong>4 Chạy thật</strong> · 41 Chạy local giới hạn · 2 Cần Meshy API · 16 Chưa làm được. Acceptance test: 14 đã kiểm trong headless · 2 đã kiểm (node) · 2 chưa kiểm · 0 FAIL.</p>
 <h3>3 module lõi theo ChatGPT</h3>
 <div class="mu-mat-item"><strong>Model Generator</strong> — <span class="mu-st mu-st-limited">Chạy local giới hạn</span><br>Sinh nhân vật mẫu procedural theo luật từ prompt + upload GLB/FBX. Text-to-3D / Image-to-3D thật cần Meshy API + credit — không chạy trong trang.</div>
 <div class="mu-mat-item"><strong>Auto Rigging Studio</strong> — <span class="mu-st mu-st-limited">Chạy local giới hạn</span><br>Rig theo luật trong trình duyệt: quét xương, kiểm weight, bone editor, IK/FK, Smart Rig Beta. Rig trên cloud Meshy (API 5 credit/task, web 0 credit) không chạy ở đây; rig mặt chi tiết chưa có.</div>
@@ -905,8 +921,8 @@
 </tbody></table></div>
 <h3>18 acceptance test của ChatGPT (14 đã kiểm trong headless · 2 đã kiểm (node) · 2 chưa kiểm · 0 FAIL)</h3>
 <div class="mu-table-wrap"><table class="mu-table" id="mu-chatgpt-at"><thead><tr><th>Mã</th><th>Acceptance test</th><th>Trạng thái</th><th>Bằng chứng</th></tr></thead><tbody>
-<tr><td>AT-01</td><td>Tải case Hòa Thượng 3: 4.597 đỉnh / 59 xương / 9 clip</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — desktop + mobile 768px, file 1.332.924 B, 0 console error.</td></tr>
-<tr><td>AT-02</td><td>Phát đủ 9 clip, đúng thời lượng (Idle 3,2 s … Long quyền 10 s)</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Run / Attack / Hổ quyền phát đúng trên desktop, Walk phát đúng trên mobile. Đội 6 sửa z-index timeline (2026-12-06): chip clip Walk / Hổ quyền nay bấm bằng chuột thật được, phát đúng (Walk 1,0 s · Hổ quyền 10 s), 0 pageerror.</td></tr>
+<tr><td>AT-01</td><td>Tải case Hòa Thượng 3: 4.597 đỉnh / 59 xương / 9 clip</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — đo headless local 2026-12-07 (môi trường local có đủ asset, KHÔNG phải bản Pages): desktop 1280 + mobile 768, file 1.332.924 B, 59 xương / 9 clip, 0 pageerror, 0 console error. Nhân vật mẫu: 22 xương / 4 clip, phát Walk pixel đổi (diffSampled 5119).</td></tr>
+<tr><td>AT-02</td><td>Phát đủ 9 clip, đúng thời lượng (Idle 3,2 s … Long quyền 10 s)</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — đo headless local 2026-12-07 (môi trường local có đủ asset, KHÔNG phải bản Pages): phát đủ 9/9 clip qua playClip; Walk pixel đổi desktop (diffSampled 8680); Walk procedural trên case HT3 phát được (tên xương resolve, unresolved 0, pixel đổi 8641); BVH Walk nạp xong phát được qua player chính, Hips y 0,607 m.</td></tr>
 <tr><td>AT-03</td><td>Camera 6 góc (trước/sau/trái/phải/trên/3D) đổi đúng vị trí</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS 4/6 góc đo vị trí thật (trước/trái/trên/3D); sau/phải chưa bấm riêng, cùng code path.</td></tr>
 <tr><td>AT-04</td><td>Toggle wireframe / skeleton / weight / grid</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS qua API trực tiếp (ok: true cả 4). Lưu ý: weight đo meshes: 0 — bật được trạng thái nhưng chưa áp màu lên mesh nào.</td></tr>
 <tr><td>AT-05</td><td>Xuất GLB + đọc lại khớp node / clip / texture</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06 (currentModel lấy object 3D thật thay vì getState()): GLB 1.511.836 B, round-trip PASS — nodes 64 → 64, animations 9 → 9, textures 3 → 3, meshes 1 → 1, skins 1 → 1.</td></tr>
@@ -919,7 +935,7 @@
 <tr><td>AT-12</td><td>js/meshy-engine-features.js được load trong trang</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06: trang đã load js/meshy-engine-features.js + init({THREE, GLTFExporter, GLTFLoader}) ở boot (hasEngineFeatures: true).</td></tr>
 <tr><td>AT-13</td><td>Bộ test cũ test-meshy-ultra.js</td><td><span class="mu-st mu-at-node">Đã kiểm (node)</span></td><td>PASS — Đội 6 sửa assertion lỗi thời 2026-12-06 (FBX đã xuất được trong trình duyệt từ Đội 2; chỉ USDZ cần Blender): test-meshy-ultra.js 121 PASS / 0 FAIL / 0 SKIP.</td></tr>
 <tr><td>AT-14</td><td>Bộ test engine node (engine / features / fbx)</td><td><span class="mu-st mu-at-node">Đã kiểm (node)</span></td><td>PASS — Đội 6 sửa 2026-12-06: engine 124 PASS / 0 FAIL / 5 SKIP; features 45 PASS / 0 FAIL / 1 SKIP; fbx 42 PASS / 0 FAIL; ultra 121 PASS / 0 FAIL / 0 SKIP.</td></tr>
-<tr><td>AT-15</td><td>Mobile 768px: tải case + phát clip, layout không vỡ</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — tải case + phát Walk đúng, nút case 44px. Đội 6 sửa toolbar xuống dòng (flex-wrap) 2026-12-06: desktop 1280 + mobile 768 mọi nút đều trong viewport và bấm được; nút quay mobile bấm được (topmost chính nút).</td></tr>
+<tr><td>AT-15</td><td>Mobile 768px: tải case + phát clip, layout không vỡ</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — đo headless local 2026-12-07 (môi trường local có đủ asset, KHÔNG phải bản Pages): mobile 768 tải case 9 clip; FK→IK, two-bone IK, Run, combobox layer, nút Thêm layer đều bấm được sau khi cuộn tự nhiên (topmost chính nút); bấm thật nút Run đổi Idle → Run. Sửa CSS 2026-12-07: timeline về static ≤ 1023px, nút rig/layer đủ 44px.</td></tr>
 <tr><td>AT-16</td><td>Không console error / page error khi tải + phát</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — 0 console error, 0 page error cả desktop + mobile (Đội 4).</td></tr>
 <tr><td>AT-17</td><td>Text-to-3D / Image-to-3D ghi rõ &quot;Cần Meshy API&quot;, không nhập key, không kết quả giả</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — banner + mu-api-status trong trang ghi rõ; adapter chỉ sinh code, không gọi API.</td></tr>
 <tr><td>AT-18</td><td>Backup / rollback trước khi sửa, file gốc không bị ghi đè</td><td><span class="mu-st mu-at-unchecked">Chưa kiểm</span></td><td>Code có backupCurrent/rollback (giữ bytes gốc trong bộ nhớ); chưa kiểm trong headless.</td></tr>
@@ -1727,10 +1743,27 @@ function wireRedesign() {
         if (!F || typeof F.importBvhText !== 'function') { setHtml('mu-bvh-result', '❌ Module features chưa tải xong — thử lại sau vài giây.'); return; }
         var r = F.importBvhText(String(rd.result || ''), f.name);
         if (!r || !r.ok) { setHtml('mu-bvh-result', '❌ Không parse được BVH: ' + ((r && (r.message || r.reason)) || '')); return; }
+        // Đăng ký clip BVH vào danh sách clip của model (mục tồn 7):
+        // dựng THREE clip (resolve tên xương theo scene + đổi cm→m) rồi
+        // MeshyUltra.registerClip — clip BVH xuất hiện trong danh sách
+        // clip/timeline và phát được qua player chính, không chỉ phát
+        // 1 lần qua mixer phụ.
+        var regNote = '';
+        try {
+          if (typeof F.bvhToThreeClip === 'function' && window.MeshyUltra && typeof window.MeshyUltra.registerClip === 'function') {
+            var built = F.bvhToThreeClip(r.parsed);
+            if (built && built.ok) {
+              var reg = window.MeshyUltra.registerClip(built.clip);
+              if (reg && reg.ok) regNote = ' Đã đăng ký vào danh sách clip (' + reg.clips.length + ' clip).';
+              if (built.posUnit === 'cm') regNote += ' Đơn vị BVH: cm → đã đổi sang m.';
+              if (built.unresolvedBones && built.unresolvedBones.length) regNote += ' Xương BVH không khớp scene: ' + built.unresolvedBones.slice(0, 5).join(', ') + '.';
+            } else regNote = ' (Không đăng ký được clip: ' + ((built && (built.message || built.reason)) || '') + '.)';
+          }
+        } catch (e2) { regNote = ' (Đăng ký clip lỗi: ' + (e2 && e2.message ? e2.message : e2) + '.)'; }
         var p = (typeof F.playBvhClip === 'function') ? F.playBvhClip(r.parsed) : null;
         var done = function (pr) {
           setHtml('mu-bvh-result', pr && pr.ok
-            ? '✓ Đã nạp BVH "' + f.name.replace(/</g, '&lt;') + '" — clip "' + String(pr.clip).replace(/</g, '&lt;') + '" (' + pr.duration + 's, ' + pr.tracks + ' tracks) đang phát lên model đã rig.'
+            ? '✓ Đã nạp BVH "' + f.name.replace(/</g, '&lt;') + '" — clip "' + String(pr.clip).replace(/</g, '&lt;') + '" (' + pr.duration + 's, ' + pr.tracks + ' tracks) đang phát lên model đã rig.' + regNote
             : '❌ Nạp được BVH nhưng chưa phát được: ' + ((pr && (pr.message || pr.reason)) || 'chưa có mixer — nạp model rồi phát clip trước.'));
         };
         if (p && typeof p.then === 'function') p.then(done, function (e) { setHtml('mu-bvh-result', '❌ Phát BVH lỗi: ' + (e && e.message ? e.message : e)); });

@@ -1728,17 +1728,49 @@ export const MIXAMO_BONE_MAP = Object.freeze({
 });
 // Dựng THREE.AnimationClip từ clip data thuần. Cần THREE tiêm qua init().
 // Mỗi track xoay 1 trục -> quaternion quanh trục đó (như meshy-ultra-rig.js).
-export function toThreeClip(THREE, clipData) {
+// opts.scene (tùy chọn): resolve tên xương theo scene thật — GLB case lược
+// dấu ':' ('mixamorigHips') nên tên chuẩn 'mixamorig:Hips' không bind được
+// nếu không resolve (đo 2026-12-07). Track dịch chuyển hips (unit 'm') là
+// OFFSET so với vị trí nghỉ của xương (cache vào userData.__procRestPos),
+// không phải vị trí tuyệt đối — trước đây ghi thẳng (0, bob, 0) nên Hips bị
+// kéo về y≈0, nhân vật chìm xuống sàn.
+export function toThreeClip(THREE, clipData, opts = {}) {
   if (!THREE || !THREE.AnimationClip) return { ok: false, reason: 'no_three', message: 'Cần THREE (init({THREE})) để dựng THREE.AnimationClip.' };
   if (!clipData || !Array.isArray(clipData.tracks)) return { ok: false, reason: 'bad_clip', message: 'clipData không có tracks.' };
+  const scene = opts.scene || null;
+  const norm = (n) => String(n || '').replace(/\s/g, '_').replace(/[^a-zA-Z0-9_]/g, '');
+  const resolveBone = (want) => {
+    if (!scene || typeof scene.traverse !== 'function') return { name: want, obj: null };
+    let found = null;
+    scene.traverse((o) => { if (!found && o && o.name && norm(o.name) === norm(want)) found = o; });
+    return found ? { name: found.name, obj: found } : { name: want, obj: null };
+  };
   const tracks = [];
+  const unresolved = [];
+  const colonNames = [];
   for (const t of clipData.tracks) {
-    const boneName = MIXAMO_BONE_MAP[t.bone] || t.bone;
+    const want = MIXAMO_BONE_MAP[t.bone] || t.bone;
+    const { name: boneName, obj: boneObj } = resolveBone(want);
+    if (scene && !boneObj) unresolved.push(want);
+    // Tên xương có ':' KHÔNG BAO GIỜ bind được trong three.js r160
+    // (PropertyBinding.parseTrackName coi ':' là dấu phân tách thư mục).
+    if (boneObj && boneName.includes(':')) colonNames.push(boneName);
     const times = Float32Array.from(t.times);
     if (t.unit === 'm') {
+      let base = { x: 0, y: 0, z: 0 };
+      if (boneObj) {
+        if (!boneObj.userData) boneObj.userData = {};
+        if (!boneObj.userData.__procRestPos) {
+          boneObj.userData.__procRestPos = { x: boneObj.position.x, y: boneObj.position.y, z: boneObj.position.z };
+        }
+        base = boneObj.userData.__procRestPos;
+      }
       const values = new Float32Array(t.times.length * 3);
       const comp = t.axis === 'x' ? 0 : t.axis === 'z' ? 2 : 1;
-      for (let i = 0; i < t.times.length; i++) values[i * 3 + comp] = t.values[i];
+      for (let i = 0; i < t.times.length; i++) {
+        values[i * 3] = base.x; values[i * 3 + 1] = base.y; values[i * 3 + 2] = base.z;
+        values[i * 3 + comp] += t.values[i];
+      }
       tracks.push(new THREE.VectorKeyframeTrack(`${boneName}.position`, times, values));
     } else {
       const axis = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }[t.axis] || [0, 1, 0];
@@ -1752,7 +1784,7 @@ export function toThreeClip(THREE, clipData) {
   }
   if (!tracks.length) return { ok: false, reason: 'no_tracks', message: 'Clip không có track nào dựng được.' };
   const clip = new THREE.AnimationClip(clipData.name || clipData.id, clipData.duration, tracks);
-  return { ok: true, clip, tracks: tracks.length, label: AUTOGEN_LABEL };
+  return { ok: true, clip, tracks: tracks.length, label: AUTOGEN_LABEL, unresolvedBones: unresolved, colonNames };
 }
 // Đo clip THREE thật trên model đang load (mixer sampling — như ultra-rig
 // runRepairChecks): ToeBase y <= 0,10 m = chạm đất; gập khuỷu/gối từ vị trí
