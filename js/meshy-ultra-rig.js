@@ -600,14 +600,14 @@ export function verifyCaseRules(caseId) {
     checks.push({ label: 'Chưa đo (§6 — cần vòng sampling animation)', status: 'pending', detail: c.pendingNote });
     return { ok: true, caseId, checks };
   }
-  const byName = new Map((scanned.bones || []).map((b) => [b.name, b]));
+  const byName = new Map((scanned.bones || []).map((b) => [normalizeBoneName(b.name), b]));
   const hasPos = (b) => b && Array.isArray(b.pos) && !b.pos.includes(null);
   // Khuỷu giải phẫu (M1) + góc gập sẵn ở rest (C8) — đo runtime ở tư thế
   // hiện tại (nạp xong chưa phát clip = rest pose; đang phát clip thì số
   // đo là tư thế hiện tại, không phải rest).
   for (const [side, arm, fore, hand] of [['trái', 'mixamorig:LeftArm', 'mixamorig:LeftForeArm', 'mixamorig:LeftHand'], ['phải', 'mixamorig:RightArm', 'mixamorig:RightForeArm', 'mixamorig:RightHand']]) {
     const key = side === 'trái' ? 'L' : 'R';
-    const sh = byName.get(arm), el = byName.get(fore), wr = byName.get(hand);
+    const sh = byName.get(normalizeBoneName(arm)), el = byName.get(normalizeBoneName(fore)), wr = byName.get(normalizeBoneName(hand));
     if (!hasPos(sh) || !hasPos(el) || !hasPos(wr)) {
       checks.push({ label: `Khuỷu ${side} giải phẫu (M1: ${c.elbowAnat[key]}%)`, status: 'pending', detail: 'Thiếu xương Arm/ForeArm/Hand hoặc chưa đọc được vị trí — nạp case rồi kiểm tra lại.' });
       continue;
@@ -628,7 +628,7 @@ export function verifyCaseRules(caseId) {
   // Gối gập sẵn ở rest (C8).
   for (const [side, up, leg, foot] of [['trái', 'mixamorig:LeftUpLeg', 'mixamorig:LeftLeg', 'mixamorig:LeftFoot'], ['phải', 'mixamorig:RightUpLeg', 'mixamorig:RightLeg', 'mixamorig:RightFoot']]) {
     const key = side === 'trái' ? 'L' : 'R';
-    const u = byName.get(up), l = byName.get(leg), f = byName.get(foot);
+    const u = byName.get(normalizeBoneName(up)), l = byName.get(normalizeBoneName(leg)), f = byName.get(normalizeBoneName(foot));
     if (!hasPos(u) || !hasPos(l) || !hasPos(f)) {
       checks.push({ label: `Gối ${side} gập sẵn ở rest (C8: ${c.kneeRest[key]}°)`, status: 'pending', detail: 'Thiếu xương UpLeg/Leg/Foot hoặc chưa đọc được vị trí.' });
       continue;
@@ -649,9 +649,9 @@ export function verifyCaseRules(caseId) {
         ? 'Không thấy xương ngón nào (Thumb/Index/Middle/Ring/Pinky/Finger) — đúng yêu cầu mitten.'
         : `Thấy ${fingers.count} xương ngón: ${fingers.names.join(', ')} — SAI quy tắc mitten, phải bỏ xương ngón.`,
     });
-    const byName = new Map((scanned.bones || []).map((b) => [b.name, b]));
+    const byName = new Map((scanned.bones || []).map((b) => [normalizeBoneName(b.name), b]));
     for (const [side, arm, fore, hand] of [['trái', 'mixamorig:LeftArm', 'mixamorig:LeftForeArm', 'mixamorig:LeftHand'], ['phải', 'mixamorig:RightArm', 'mixamorig:RightForeArm', 'mixamorig:RightHand']]) {
-      const sh = byName.get(arm), el = byName.get(fore), wr = byName.get(hand);
+      const sh = byName.get(normalizeBoneName(arm)), el = byName.get(normalizeBoneName(fore)), wr = byName.get(normalizeBoneName(hand));
       if (!sh || !el || !wr || sh.pos.includes(null) || el.pos.includes(null) || wr.pos.includes(null)) {
         checks.push({ label: `Khuỷu ${side} (đúng 47,3%)`, status: 'pending', detail: 'Thiếu xương Arm/ForeArm/Hand hoặc chưa đọc được vị trí — nạp case TangNhan1 rồi kiểm tra lại.' });
         continue;
@@ -1047,8 +1047,10 @@ export function solveTwoBoneIK(lenA, lenB, targetDist, poleDeg = 0) {
 
 // Đo độ dài 2 đoạn của 1 chi từ xương thật (world pos), rồi giải IK tới target.
 export function solveLimbIK(rootName, midName, endName, targetPos, poleDeg = 0) {
-  const byName = Object.fromEntries(S.bones.map((b) => [b.name, b]));
-  const r = byName[rootName], m = byName[midName], e = byName[endName];
+  // Tên xương trong scene đã bị GLTFLoader lược dấu ':' (vd 'mixamorig:LeftArm'
+  // -> 'mixamorigLeftArm') nên so sánh sau chuẩn hóa, không so tên thô.
+  const byName = Object.fromEntries(S.bones.map((b) => [normalizeBoneName(b.name), b]));
+  const r = byName[normalizeBoneName(rootName)], m = byName[normalizeBoneName(midName)], e = byName[normalizeBoneName(endName)];
   if (!r || !m || !e) return { ok: false, reason: `Chưa đủ xương ${rootName}/${midName}/${endName} trong model đã quét (quét xương trước).` };
   if (r.pos.some((v) => v === null) || m.pos.some((v) => v === null) || e.pos.some((v) => v === null)) {
     return { ok: false, reason: 'Chưa đọc được vị trí world của xương (matrixWorld chưa cập nhật — phát 1 frame rồi đo lại).' };
@@ -1184,7 +1186,7 @@ export async function applyPoseOffsets() {
   }
   const rad = (d) => (d * Math.PI) / 180;
   const byName = {};
-  scene.traverse((o) => { if (o && o.isBone) byName[o.name] = o; });
+  scene.traverse((o) => { if (o && o.isBone) byName[normalizeBoneName(o.name)] = o; });
   const applied = [];
   const rotX = (bone, deg, label) => {
     if (!bone) return;
@@ -1192,15 +1194,15 @@ export async function applyPoseOffsets() {
     applied.push(`${label || bone.name}: ${deg}°`);
   };
   // Foot roll: gót -> mũi = xoay Foot quanh X; toe roll = xoay Toe/Ball.
-  const footL = byName['mixamorig:LeftFoot'] || byName.LeftFoot;
-  const footR = byName['mixamorig:RightFoot'] || byName.RightFoot;
-  const toeL = byName['mixamorig:LeftToeBase'] || byName.LeftToeBase;
-  const toeR = byName['mixamorig:RightToeBase'] || byName.RightToeBase;
+  const footL = byName[normalizeBoneName('mixamorig:LeftFoot')] || byName.LeftFoot;
+  const footR = byName[normalizeBoneName('mixamorig:RightFoot')] || byName.RightFoot;
+  const toeL = byName[normalizeBoneName('mixamorig:LeftToeBase')] || byName.LeftToeBase;
+  const toeR = byName[normalizeBoneName('mixamorig:RightToeBase')] || byName.RightToeBase;
   if (S.footRollDeg) { rotX(footL, S.footRollDeg, 'Foot_L roll'); rotX(footR, S.footRollDeg, 'Foot_R roll'); }
   if (S.toeRollDeg) { rotX(toeL, S.toeRollDeg, 'Toe_L roll'); rotX(toeR, S.toeRollDeg, 'Toe_R roll'); }
   // Pole target: xoay nhẹ khớp giữa (khuỷu/gối) theo góc pole đã đặt.
-  const elbL = byName['mixamorig:LeftForeArm'], elbR = byName['mixamorig:RightForeArm'];
-  const kneeL = byName['mixamorig:LeftLeg'], kneeR = byName['mixamorig:RightLeg'];
+  const elbL = byName[normalizeBoneName('mixamorig:LeftForeArm')], elbR = byName[normalizeBoneName('mixamorig:RightForeArm')];
+  const kneeL = byName[normalizeBoneName('mixamorig:LeftLeg')], kneeR = byName[normalizeBoneName('mixamorig:RightLeg')];
   if (S.poleElbowDeg) { rotX(elbL, S.poleElbowDeg, 'Elbow pole'); rotX(elbR, S.poleElbowDeg, 'Elbow pole'); }
   if (S.poleKneeDeg) { rotX(kneeL, S.poleKneeDeg, 'Knee pole'); rotX(kneeR, S.poleKneeDeg, 'Knee pole'); }
   scene.updateMatrixWorld(true);
@@ -1894,7 +1896,8 @@ export async function drawMarkerSpheres() {
 
 function findBoneInScene(scene, names) {
   let found = null;
-  scene.traverse((o) => { if (!found && o && o.isBone && names.includes(o.name)) found = o; });
+  const want = new Set((names || []).map((n) => normalizeBoneName(n)));
+  scene.traverse((o) => { if (!found && o && o.isBone && want.has(normalizeBoneName(o.name))) found = o; });
   return found;
 }
 
@@ -1909,8 +1912,8 @@ export async function applyLimbIK(rootName, midName, endName, targetPos, poleDeg
   const solved = solveLimbIK(rootName, midName, endName, targetPos, poleDeg);
   if (!solved.ok) return solved;
   const byName = {};
-  scene.traverse((o) => { if (o && o.isBone) byName[o.name] = o; });
-  const root = byName[rootName], mid = byName[midName], end = byName[endName];
+  scene.traverse((o) => { if (o && o.isBone) byName[normalizeBoneName(o.name)] = o; });
+  const root = byName[normalizeBoneName(rootName)], mid = byName[normalizeBoneName(midName)], end = byName[normalizeBoneName(endName)];
   if (!root || !mid || !end) {
     return { ok: true, ...solved, applied: false, note: `Đã tính IK (khuỷu ${solved.elbowDeg.toFixed(1)}°) nhưng không tìm thấy xương ${rootName}/${midName}/${endName} trong scene để áp — chỉ có số tính, chưa xoay xương thật.` };
   }
@@ -3254,14 +3257,35 @@ export async function downloadLibraryMotions(opts = {}) {
     const F = (typeof window !== 'undefined') ? window.MeshyEngineFeatures : null;
     if (!F || typeof F.exportGlbValidated !== 'function') return { ok: false, reason: 'no_glb_exporter', message: 'GLB exporter chưa load.' };
     const r = await F.exportGlbValidated({ clips, filename: `${filenameBase}.glb` });
+    // exportGlbValidated chỉ trả blob (không tự tải) — nút "Tải xuống" phải
+    // tải file thật, giống nhánh FBX gọi FBX.downloadFbx bên dưới. Trước đây
+    // nút báo "Đã xuất GLB" nhưng không có file nào được tải xuống.
+    if (r?.ok && r.blob) {
+      const X = (typeof window !== 'undefined') ? window.MeshyUltraExport : null;
+      if (X && typeof X.downloadBlob === 'function') X.downloadBlob(r.blob, `${filenameBase}.glb`);
+    }
     return { ...r, format: 'glb', template, animScope, clipCount: clips.length };
   }
   // FBX: xuất qua FBX exporter của trang (GLB trung gian -> FBX 7400).
   const FBX = (typeof window !== 'undefined') ? window.MeshyEngineFbx : null;
-  if (!FBX || typeof FBX.exportSceneToFbx !== 'function') return { ok: false, reason: 'no_fbx_exporter', message: 'FBX exporter chưa load.' };
-  const r = await FBX.exportSceneToFbx({ scene, clips, template });
-  if (r?.ok && r.bytes) FBX.downloadFbx(r.bytes, `${filenameBase}.fbx`);
-  return { ...(r || {}), format: 'fbx', template, animScope, clipCount: clips.length };
+  if (FBX && typeof FBX.exportSceneToFbx === 'function') {
+    const r = await FBX.exportSceneToFbx({ scene, clips, template });
+    if (r?.ok && r.bytes) FBX.downloadFbx(r.bytes, `${filenameBase}.fbx`);
+    return { ...(r || {}), format: 'fbx', template, animScope, clipCount: clips.length };
+  }
+  // Trang meshy.html KHÔNG load meshy-engine-fbx.js (không có
+  // window.MeshyEngineFbx) mà load meshy-fbx-export.js
+  // (window.MeshyFbxExport.exportFbx — nút Xuất FBX ở toolbar dùng nó).
+  // Trước đây nhánh này trả "FBX exporter chưa load." nên nút Tải xuống
+  // với format FBX không bao giờ tải được file.
+  const FX = (typeof window !== 'undefined') ? window.MeshyFbxExport : null;
+  if (!FX || typeof FX.exportFbx !== 'function') return { ok: false, reason: 'no_fbx_exporter', message: 'FBX exporter chưa load.' };
+  const model = hostModel() || scene;
+  const r2 = await FX.exportFbx({ model, clips, options: { clipScope: 'all' } });
+  if (!r2?.ok) return { ...(r2 || {}), format: 'fbx', template, animScope, clipCount: clips.length };
+  const X2 = (typeof window !== 'undefined') ? window.MeshyUltraExport : null;
+  if (X2 && typeof X2.downloadBlob === 'function' && r2.blob) X2.downloadBlob(r2.blob, r2.filename || `${filenameBase}.fbx`);
+  return { ...r2, format: 'fbx', template, animScope, clipCount: clips.length };
 }
 
 export function renderAnimLibrary() {

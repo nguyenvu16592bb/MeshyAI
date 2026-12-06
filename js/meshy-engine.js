@@ -45,6 +45,7 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { dedupeFbxEmbeddedFilenames, detectFbxCreator, applyFbxTextureFlipY, auditModelTextures, formatTextureAudit } from './meshy-fbx-texture-fix.js';
 
 // ---------------------------------------------------------------- hằng số
 export const CASE_URL = '../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb';
@@ -158,6 +159,8 @@ export class MeshyEngine {
     this._loadAbort = null; // AbortController của lần load hiện tại
     this._loading = false;
     this._progress = null; // { startedAt, step, label, loaded, total }
+    this._textureAudit = null; // kết quả kiểm texture lần nạp gần nhất (Đội MÀU)
+    this._textureAuditTimer = null;
   }
 
   // ---------------------------------------------------------- events
@@ -542,7 +545,8 @@ export class MeshyEngine {
       this._clearModel();
       const info = this._adoptModel(parsed.object, parsed.animations || [], {
         fileName: name, format, source, bytes: bytes.byteLength,
-        targetHeight, faceRotationY: options.faceRotationY || 0,
+        targetHeight, faceRotationY: options.faceRotationY || 0, fbxFix: parsed.fbxFix || null,
+        fbxCreator: parsed.fbxCreator || null, fbxFlipYFixed: parsed.fbxFlipYFixed || 0,
       });
       this._progressDone(`Đã tải xong ${label}`);
       this._emit('load', info);
@@ -631,8 +635,17 @@ export class MeshyEngine {
       return { object: res.scene, animations: res.animations || [] };
     }
     if (ext === '.fbx') {
-      const obj = new FBXLoader().parse(buf, basePathOf(name));
-      return { object: obj, animations: obj.animations || [] };
+      // Đội MÀU 2026-12-07: như js/meshy-ultra.js — FBX có texture nhúng
+      // trùng tên sẽ bị FBXLoader ghi đè blob (map màu thành ảnh normal ->
+      // tím/xanh); đổi tên trùng TRƯỚC khi parse.
+      const fixed = dedupeFbxEmbeddedFilenames(buf);
+      const obj = new FBXLoader().parse(fixed.bytes, basePathOf(name));
+      // Đội MÀU: như js/meshy-ultra.js — file exporter "Meshy Ultra Pro"
+      // ghi UV không lật V -> flipY=false; file khác giữ mặc định.
+      const creator = detectFbxCreator(buf);
+      let flipYFixed = 0;
+      if (creator && creator.includes('Meshy Ultra Pro')) flipYFixed = applyFbxTextureFlipY(obj, false);
+      return { object: obj, animations: obj.animations || [], fbxFix: fixed, fbxCreator: creator, fbxFlipYFixed: flipYFixed };
     }
     if (ext === '.obj') {
       const text = new TextDecoder('utf-8').decode(buf);
@@ -646,6 +659,14 @@ export class MeshyEngine {
   _adoptModel(object, animations, meta) {
     const targetHeight = meta.targetHeight;
     const notes = [];
+    // Đội MÀU 2026-12-07: ghi rõ khi đã đổi tên texture nhúng trùng trong FBX.
+    if (meta.fbxFix && Array.isArray(meta.fbxFix.renamed)) {
+      for (const r of meta.fbxFix.renamed) {
+        if (r.to) notes.push(`FBX: texture nhúng trùng tên "${r.from}" -> đổi thành "${r.to}" để không ghi đè nhau (map màu giữ đúng).`);
+        else if (r.unresolved) notes.push(`FBX: texture nhúng trùng tên "${r.from}" không đổi được tên — map màu có thể sai (hiện tím/xanh).`);
+      }
+    }
+    if (meta.fbxFlipYFixed) notes.push(`FBX: exporter "${meta.fbxCreator}" — đặt flipY=false cho ${meta.fbxFlipYFixed} texture (UV không lật V).`);
 
     // 1) Quay mặt +Z: đo thật từ xương Foot -> ToeBase (Mixamo).
     const facing = this._measureFacing(object);
@@ -728,8 +749,45 @@ export class MeshyEngine {
     });
     this._modelInfo = info;
     this._frameCamera();
+    // Đội MÀU 2026-12-07: kiểm texture sau nạp (bất đồng bộ) — thiếu thì
+    // ghi vào info.notes + emit event để UI báo rõ tên texture/lý do.
+    this._auditTexturesAsync(object);
     return info;
   }
+
+  // Kiểm texture sau nạp (Đội MÀU): poll tối đa 12 s vì texture FBX tải
+  // bất đồng bộ; đủ thì chỉ lưu kết quả, thiếu thì ghi notes + emit event.
+  _auditTexturesAsync(object) {
+    if (this._textureAuditTimer) { clearInterval(this._textureAuditTimer); this._textureAuditTimer = null; }
+    const startedAt = Date.now();
+    this._textureAuditTimer = setInterval(() => {
+      let audit;
+      try { audit = auditModelTextures(object); } catch (e) { clearInterval(this._textureAuditTimer); this._textureAuditTimer = null; return; }
+      const done = audit.total === 0 || audit.okCount === audit.total;
+      if (done || Date.now() - startedAt > 12000) {
+        clearInterval(this._textureAuditTimer);
+        this._textureAuditTimer = null;
+        this._textureAudit = audit;
+        if (this._modelInfo) {
+          this._modelInfo.textureAudit = {
+            total: audit.total, ok: audit.okCount,
+            missing: audit.missing.map((m) => ({ mesh: m.mesh, material: m.material, slot: m.slot, src: m.src })),
+            sharedMapNormal: audit.sharedMapNormal,
+          };
+          if (audit.missing.length) {
+            for (const m of audit.missing) {
+              this._modelInfo.notes.push(`Thiếu texture: ${m.mesh}/${m.material}/${m.slotLabel} (${m.slot}) — ${m.src === 'chưa có ảnh' ? 'không tải được ảnh (file ngoài không kèm theo, hoặc định dạng TGA/DDS/PSD không hỗ trợ)' : 'ảnh lỗi (' + m.src + ')'}.`);
+            }
+            console.warn('[MeshyEngine] Thiếu texture:', formatTextureAudit(audit));
+            this._emit('event', { type: 'textures-missing', audit: this._modelInfo.textureAudit });
+          }
+        }
+      }
+    }, 500);
+  }
+
+  /** Kết quả kiểm texture lần nạp gần nhất (null khi chưa nạp/kiểm xong). */
+  getTextureAudit() { return this._textureAudit || null; }
 
   // Đo hướng mặt từ xương bàn chân -> ngón chân (trung bình 2 chân, mặt XZ).
   // Trả { dir: [x, y, z] } với y = 0 (quy ước 3 thành phần như THREE.Vector3),
@@ -1135,6 +1193,8 @@ export class MeshyEngine {
   // ---------------------------------------------------------- dọn model
   _clearModel() {
     this.stop();
+    if (this._textureAuditTimer) { clearInterval(this._textureAuditTimer); this._textureAuditTimer = null; }
+    this._textureAudit = null;
     if (this._mixer && this._modelObject) {
       try { this._mixer.uncacheRoot(this._modelObject); } catch (e) { /* mixer cũ */ }
       this._mixer = null;

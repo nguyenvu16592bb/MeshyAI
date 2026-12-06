@@ -790,10 +790,13 @@ export async function applyFootLock(clipArg, opts = {}) {
   const fps = opts.fps || 30;
   const contactY = opts.contactY != null ? opts.contactY : 0.03; // chân tiếp đất khi y < 3 cm
   const frames = Math.max(2, Math.round(clip.duration * fps));
-  // Tìm xương bàn chân + hips trong scene.
+  // Tìm xương bàn chân + hips trong scene. Tên xương trong scene đã bị
+  // GLTFLoader lược dấu ':' (vd 'mixamorig:LeftFoot' -> 'mixamorigLeftFoot')
+  // nên so sánh sau chuẩn hóa normalizeBvhBoneName, không so tên thô.
   const findBone = (names) => {
     let found = null;
-    scene.traverse((o) => { if (!found && o && o.isBone && names.includes(o.name)) found = o; });
+    const want = new Set((names || []).map((n) => normalizeBvhBoneName(n)));
+    scene.traverse((o) => { if (!found && o && o.isBone && want.has(normalizeBvhBoneName(o.name))) found = o; });
     return found;
   };
   const footL = findBone(['mixamorig:LeftFoot', 'LeftFoot']);

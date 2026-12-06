@@ -20,6 +20,7 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'; // redesign 2026-12-06: nạp .obj thật (chỉ geometry, không MTL)
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { dedupeFbxEmbeddedFilenames, detectFbxCreator, applyFbxTextureFlipY, auditModelTextures, formatTextureAudit } from './meshy-fbx-texture-fix.js';
 
 // ---------------------------------------------------------------- hằng số
 export const CASE_URL = '../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb';
@@ -88,6 +89,7 @@ const S = {
   progress: null, // { startedAt, done, total, label }
   lastScaleFactor: 1, // hệ số scale chuẩn hóa của lần adoptModel gần nhất
   lastFaceAngleDeg: 0, // góc quay mặt +Z của lần adoptModel gần nhất
+  lastTextureAudit: null, // kết quả kiểm texture lần nạp gần nhất (Đội MÀU)
 };
 
 let renderer = null;
@@ -502,6 +504,28 @@ function adoptModel(object, animations, fileName, sourceKind, bytes) {
   log(`Đã tải ${fileName}: cao ${st.heightM.toFixed(2)} m (gốc ${heightBefore.toFixed(2)} m, scale ×${scaleFactor.toFixed(4)}) · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip.`);
   return st;
 }
+// Kiểm texture sau nạp (Đội MÀU 2026-12-07): texture FBX tải bất đồng bộ
+// qua TextureLoader nên poll tối đa 12 s — đủ thì log "giữ đủ", hết hạn mà
+// còn thiếu thì log rõ tên texture/kênh/lý do để user biết thay vì hiện
+// màu sai im lặng. Không throw, không đổi phase.
+function reportTexturesAsync(object, fileName) {
+  const startedAt = Date.now();
+  const token = S.loadToken; // nạp file mới thì bỏ kiểm của lần cũ
+  const timer = setInterval(() => {
+    if (token !== S.loadToken) { clearInterval(timer); return; }
+    let audit;
+    try { audit = auditModelTextures(object); } catch (e) { clearInterval(timer); return; }
+    const done = audit.total === 0 || audit.okCount === audit.total;
+    if (done || Date.now() - startedAt > 12000) {
+      clearInterval(timer);
+      S.lastTextureAudit = audit;
+      if (audit.total === 0) { log(`Texture ${fileName}: không dùng texture nào (chỉ màu trơn).`); return; }
+      log(`Texture ${fileName}: ${formatTextureAudit(audit)}`);
+      if (audit.missing.length) log(`Cảnh báo màu: còn ${audit.missing.length} texture thiếu — phần dùng texture đó có thể hiện sai màu, kiểm tra file gốc có kèm ảnh ngoài không.`);
+    }
+  }, 500);
+}
+
 function measureState() {
   let vertexCount = 0;
   let boneCount = 0;
@@ -533,6 +557,12 @@ function measureState() {
     heightM,
     sizeM,
     scaleFactor: S.lastScaleFactor ?? 1,
+    textures: S.lastTextureAudit ? {
+      total: S.lastTextureAudit.total,
+      ok: S.lastTextureAudit.okCount,
+      missing: S.lastTextureAudit.missing.map((m) => `${m.mesh}/${m.material}/${m.slot}`),
+      sharedMapNormal: S.lastTextureAudit.sharedMapNormal,
+    } : null,
   };
 }
 
@@ -570,7 +600,24 @@ async function parseModelBytes(buf, fileName, token) {
     return { object: res.scene, animations: res.animations || [] };
   }
   if (/\.fbx$/i.test(lower)) {
-    const obj = new FBXLoader().parse(buf, '');
+    // Đội MÀU 2026-12-07: FBX có 2 texture nhúng trùng tên sẽ bị FBXLoader
+    // ghi đè blob lên nhau (map màu thành ảnh normal -> tím/xanh) — đổi tên
+    // trùng TRƯỚC khi parse (xem js/meshy-fbx-texture-fix.js).
+    const fixed = dedupeFbxEmbeddedFilenames(buf);
+    if (fixed.applied) {
+      for (const r of fixed.renamed) if (r.to) log(`FBX: texture nhúng trùng tên "${r.from}" -> đổi thành "${r.to}" để không ghi đè nhau (map màu giữ đúng).`);
+    } else if (fixed.error) {
+      log(`FBX: không kiểm được tên texture nhúng (${fixed.error}) — vẫn nạp như cũ.`);
+    }
+    const obj = new FBXLoader().parse(fixed.bytes, '');
+    // Đội MÀU: file do exporter "Meshy Ultra Pro" (js/meshy-fbx-export.js)
+    // viết ghi UV không lật V -> texture phải đọc flipY=false như glTF;
+    // file Blender/Mixamo giữ flipY=true mặc định (đo thật cả 2 loại).
+    const creator = detectFbxCreator(buf);
+    if (creator && creator.includes('Meshy Ultra Pro')) {
+      const n = applyFbxTextureFlipY(obj, false);
+      log(`FBX: exporter "${creator}" — đặt flipY=false cho ${n} texture (UV không lật V).`);
+    }
     if (isCancelled(token)) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
     return { object: obj, animations: obj.animations || [] };
   }
@@ -655,6 +702,7 @@ async function loadFile(file) {
   }
   clearCharacter();
   const st = adoptModel(parsed.object, parsed.animations, file.name, 'file', buf);
+  reportTexturesAsync(parsed.object, file.name);
   progressDone(`Đã tải xong ${file.name}`);
   setPhase('Completed', `${file.name} — cao ${st.heightM.toFixed(2)} m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}`);
   return { ok: true, state: st };
@@ -879,6 +927,7 @@ async function loadCase(caseId = 'hoathuong3') {
   }
   clearCharacter();
   const st = adoptModel(parsed.object, parsed.animations, caseFile, 'case', buf);
+  reportTexturesAsync(parsed.object, caseFile);
   S.caseId = caseId; // case đang nạp — renderClipList dùng để chọn ghi chú đúng
   // Đối chiếu 9 clip đo thật với bảng kỳ vọng — CHỈ cho Hòa Thượng 3 (case
   // duy nhất đã đo đủ); các case khác chưa có thời lượng chuẩn, không check.
@@ -1115,6 +1164,7 @@ async function rollback() {
     if (isCancelled(token)) return { ok: false, reason: 'cancelled' };
     clearCharacter();
     const st = adoptModel(parsed.object, parsed.animations, b.fileName, b.sourceKind, b.bytes.slice(0));
+    reportTexturesAsync(parsed.object, b.fileName);
     setPhase('Completed', `Đã khôi phục ${b.fileName} từ bản backup (${st.clipNames.length} clip).`);
     log(`Rollback xong: ${b.fileName} — ${st.clipNames.length} clip (${st.clipNames.join(', ')}).`);
     return { ok: true, state: st };

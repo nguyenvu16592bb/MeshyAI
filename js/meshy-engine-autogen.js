@@ -1878,9 +1878,14 @@ export function init(deps = {}) {
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 function getSceneMixer() {
   const eng = S.engine;
-  if (eng && eng.scene && eng.mixer) return { scene: eng.scene, mixer: eng.mixer, engine: eng };
+  // Engine có scene là đủ cho đo mesh (Auto-Rig chỉ cần vị trí đỉnh) — mixer
+  // của engine có thể null khi chưa phát clip, không được coi là "chưa có model".
+  if (eng && eng.scene) return { scene: eng.scene, mixer: eng.mixer || null, engine: eng };
   const host = S.host || (typeof window !== 'undefined' ? window.MeshyUltra : null);
   try {
+    // getState() KHÔNG chứa scene/mixer — đọc trực tiếp getter scene/mixer
+    // của host (MeshyUltra expose get scene()/get mixer()), rồi mới tới state.
+    if (host && (host.scene || host.mixer)) return { scene: host.scene || null, mixer: host.mixer || null, engine: null };
     const st = host && typeof host.getState === 'function' ? host.getState() : host;
     if (st && st.scene && st.mixer) return { scene: st.scene, mixer: st.mixer, engine: null };
   } catch (e) { /* host lỗi */ }
