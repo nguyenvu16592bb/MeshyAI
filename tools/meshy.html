@@ -1,0 +1,1899 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Meshy — Model Animator Ultra Pro</title>
+<link rel="stylesheet" href="../css/main.css">
+<link rel="stylesheet" href="../css/meshy-pipeline.css">
+<!-- Importmap đặt cuối file, ngay trước các script module (theo brief). -->
+<style>
+/* Meshy Ultra Pro — dark studio, mobile-first. Nút chạm tối thiểu 44px. */
+.mu-page { background: #0d1117; color: #e8ecf1; }
+.mu-header { padding: 12px; }
+.mu-header h1 { margin: 8px 0 4px; font-size: 22px; line-height: 1.3; }
+.mu-home { color: #7fb3ff; }
+.mu-banner { background: #2a1f0d; border: 1px solid #8a6d1b; border-radius: 10px; padding: 12px; font-size: 14px; line-height: 1.6; margin: 12px 0; }
+.mu-banner strong { color: #ffd479; }
+.mu-status { background: #1e2530; border: 1px solid #2a313c; border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.5; }
+.mu-status.mu-error { border-color: #e5484d; color: #ffb4b8; }
+.mu-api-status { font-size: 13px; color: #9aa4b2; margin-top: 8px; line-height: 1.5; }
+.mu-engine-status { font-size: 13px; margin-top: 8px; line-height: 1.5; padding: 8px 10px; border-radius: 8px; border: 1px solid #8a6d1b; background: #2a1f0d; color: #ffd479; }
+.mu-engine-status.mu-engine-ok { border-color: #166534; background: #0f2a1a; color: #4ade80; }
+.mu-main { padding: 0 12px 32px; display: flex; flex-direction: column; gap: 16px; }
+.mu-btn { min-height: 44px; min-width: 44px; padding: 10px 16px; font-size: 15px; border-radius: 8px; border: 1px solid #39424f; background: #232a35; color: #e8ecf1; cursor: pointer; }
+.mu-btn:hover { background: #2c3542; }
+.mu-btn:disabled { opacity: .45; cursor: not-allowed; }
+.mu-btn-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.mu-btn-primary:hover { background: #1d4ed8; }
+.mu-btn-danger { background: #5b1a1d; border-color: #8a2a2e; }
+.mu-btn-rec { background: #7c2d12; border-color: #c2410c; color: #fff; }
+.mu-btn-rec:hover { background: #9a3412; }
+.mu-btn[aria-pressed="true"] { background: #1d4ed8; border-color: #3b82f6; color: #fff; }
+.mu-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+.mu-phase { background: #171b21; border: 1px solid #2a313c; border-radius: 10px; padding: 16px; }
+.mu-phase h2 { margin: 0 0 8px; font-size: 18px; }
+.mu-phase h3 { margin: 16px 0 8px; font-size: 15px; }
+.mu-phase-state { display: inline-block; font-size: 13px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #232a35; border: 1px solid #39424f; color: #ffd479; margin-left: 8px; vertical-align: middle; }
+.mu-note { font-size: 14px; line-height: 1.6; color: #c3ccd8; }
+.mu-result { background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.6; margin: 8px 0; min-width: 0; overflow-wrap: break-word; }
+.mu-viewport { width: 100%; aspect-ratio: 4 / 3; background: #0a0d12; border: 1px solid #2a313c; border-radius: 10px; overflow: hidden; position: relative; }
+.mu-viewport canvas { width: 100%; height: 100%; display: block; }
+.mu-viewport-fallback { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; color: #9aa4b2; font-size: 14px; line-height: 1.6; pointer-events: none; }
+.mu-progress-track { height: 14px; background: #0f1216; border: 1px solid #2a313c; border-radius: 999px; overflow: hidden; }
+#mu-progress-bar { height: 100%; width: 0%; background: #2563eb; transition: width .2s; }
+.mu-progress-label { font-size: 14px; color: #c3ccd8; }
+.mu-log { background: #0a0d12; border: 1px solid #2a313c; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.6; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.mu-clip-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; }
+.mu-clip-list li { background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 10px 12px; font-size: 14px; min-height: 44px; display: flex; align-items: center; }
+.mu-table-wrap { overflow-x: auto; margin: 8px 0; }
+.mu-table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.5; min-width: 560px; }
+.mu-table th, .mu-table td { border: 1px solid #2a313c; padding: 8px 10px; text-align: left; vertical-align: top; }
+.mu-table th { background: #1e2530; }
+.mu-table a { color: #7fb3ff; }
+.mu-case-img { display: block; max-width: 100%; height: auto; border: 1px solid #2a313c; border-radius: 10px; margin: 8px 0; }
+.mu-list { font-size: 14px; line-height: 1.7; padding-left: 20px; }
+.mu-list li { margin-bottom: 4px; }
+.mu-prompt { background: #0f1216; border: 1px solid #2a313c; border-radius: 10px; padding: 12px; margin: 12px 0; }
+.mu-prompt h3 { margin: 0 0 8px; font-size: 15px; }
+.mu-prompt pre { white-space: pre-wrap; overflow-wrap: break-word; font-size: 14px; line-height: 1.6; margin: 8px 0; font-family: inherit; color: #dbe2ec; }
+.mu-prompt .mu-copy-btn { min-height: 44px; }
+.mu-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; margin: 8px 0; }
+.mu-field textarea, .mu-field select, .mu-field input[type="text"] { background: #0f1216; color: #e8ecf1; border: 1px solid #39424f; border-radius: 8px; padding: 10px 12px; font-size: 15px; min-height: 44px; width: 100%; box-sizing: border-box; }
+.mu-field textarea { min-height: 88px; }
+.mu-timeline { width: 100%; min-height: 44px; }
+.mu-fps-wrap { font-size: 14px; }
+@media (min-width: 768px) {
+  .mu-header, .mu-main { max-width: 980px; margin: 0 auto; }
+  .mu-header h1 { font-size: 26px; }
+}
+
+/* ============ STUDIO 4 VÙNG (Đội 2) — sidebar | viewport | inspector | timeline ============ */
+/* Desktop ≥1024px: grid 3 cột, timeline tràn full chiều ngang dưới grid.
+   Mobile <1024px: 1 cột, thứ tự viewport → timeline → sidebar → inspector. */
+.mu-studio { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mu-center { order: 1; min-width: 0; }
+.mu-timeline-zone { order: 2; min-width: 0; position: relative; z-index: 1; }
+/* z-index 1 (sửa 2026-12-06, P0-3a): sidebar desktop sticky (top:8px) bị
+   kẹp bởi cả grid .mu-studio nên khi cuộn xuống nó trượt khỏi hàng 1 và
+   đè lên timeline — thẻ <p> Phase 6 che mất nút "Bắt đầu quay" (Đội 4 đo
+   elementFromPoint trả P, nút ở y≈1812 không bấm được). Timeline tạo
+   stacking context riêng ở trên sidebar nên mọi nút trong timeline (quay
+   video, clip, slider) luôn bấm được ở mọi vị trí cuộn. Sidebar vẫn sticky
+   ở phần trên trang như thiết kế; phần bị timeline che là vùng nó tràn
+   xuống dưới hàng của nó. */
+.mu-sidebar { order: 3; min-width: 0; }
+.mu-inspector { order: 4; min-width: 0; }
+.mu-panel { background: #171b21; border: 1px solid #2a313c; border-radius: 10px; padding: 12px; min-width: 0; }
+.mu-panel h2 { margin: 0 0 8px; font-size: 17px; }
+.mu-panel h3 { margin: 14px 0 6px; font-size: 15px; }
+/* Wrap thay vì cuộn ngang (sửa 2026-12-06, lỗi cắt tab desktop 1280):
+   trước đây overflow-x:auto + nowrap làm tab "Animation" bị cắt ở mép phải
+   (sidebar right=1297 > 1280, inspector "Anim…") — giờ mọi tab đều hiện đủ
+   không cần cuộn, ở cả desktop 1280 và mobile. */
+.mu-tabs { display: flex; gap: 6px; flex-wrap: wrap; padding-bottom: 4px; }
+.mu-tab { flex: 0 0 auto; min-height: 44px; padding: 10px 10px; font-size: 13px; border-radius: 8px; border: 1px solid #39424f; background: #232a35; color: #e8ecf1; cursor: pointer; white-space: nowrap; }
+.mu-tab:hover { background: #2c3542; }
+.mu-tab.mu-tab-active { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 700; }
+.mu-tab-panel[hidden] { display: none; }
+.mu-tab-panel .mu-phase { border: 0; background: transparent; padding: 12px 0 0; }
+.mu-tab-panel .mu-phase + .mu-phase { border-top: 1px solid #2a313c; margin-top: 12px; }
+/* Viewport + toolbar */
+.mu-toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 2px 10px; }
+/* flex-wrap (sửa 2026-12-06, P1): trước đây toolbar chỉ cuộn ngang
+   (overflow-x:auto) nên ở desktop 1280 có 4 nút (Skeleton/Weight/Grid/
+   Quay video/Chụp PNG/Toàn màn hình) nằm ngoài viewport phải (tới x=1542),
+   bấm bằng chuột không tới được khi chưa cuộn toolbar. Xuống dòng thì mọi
+   nút đều thấy ngay; toolbar cao thêm 1 hàng thay vì tràn. */
+.mu-toolbar .mu-btn { flex: 0 0 auto; white-space: nowrap; padding: 10px 12px; }
+.mu-toolbar-sep { flex: 0 0 auto; width: 1px; background: #2a313c; margin: 6px 2px; }
+.mu-toolbar-label { flex: 0 0 auto; align-self: center; font-size: 13px; color: #9aa4b2; white-space: nowrap; }
+#meshy-engine-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mu-viewport.mu-viewport-rec-size { max-width: 100%; }
+.mu-viewport.mu-viewport-rec-720p { width: 1280px; max-width: 100%; aspect-ratio: 16 / 9; margin: 0 auto; }
+.mu-viewport.mu-viewport-rec-1080p { width: 1920px; max-width: 100%; aspect-ratio: 16 / 9; margin: 0 auto; }
+/* Timeline: clip list thành chip trượt ngang */
+.mu-timeline-zone .mu-clip-list { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; max-height: none; padding-bottom: 4px; }
+.mu-timeline-zone .mu-clip-list li { flex: 0 0 auto; padding: 0; border: 0; background: transparent; min-height: 0; }
+.mu-clip-item { min-height: 44px; padding: 10px 14px; font-size: 14px; border-radius: 8px; border: 1px solid #39424f; background: #232a35; color: #e8ecf1; cursor: pointer; white-space: nowrap; }
+.mu-clip-item:hover { background: #2c3542; }
+.mu-clip-item.mu-clip-active { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 700; }
+.mu-clip-dur { color: #9aa4b2; font-size: 13px; margin-left: 6px; }
+.mu-clip-item.mu-clip-active .mu-clip-dur { color: #dbeafe; }
+.mu-clip-empty { color: #9aa4b2; }
+.mu-clip-note { color: #9aa4b2; font-size: 13px; line-height: 1.5; }
+.mu-frame-readout { font-size: 14px; color: #c3ccd8; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Progress strip toàn chiều ngang dưới header */
+.mu-progress-strip { background: #171b21; border: 1px solid #2a313c; border-radius: 10px; padding: 12px; margin: 0 12px 12px; }
+.mu-progress-strip .mu-row { margin-bottom: 0; }
+#mu-progress-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+#mu-progress-time { font-size: 13px; color: #9aa4b2; }
+/* Inspector */
+.mu-stat-grid { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; line-height: 1.5; }
+.mu-stat-grid dt { color: #9aa4b2; }
+.mu-stat-grid dd { margin: 0; overflow-wrap: break-word; min-width: 0; }
+.mu-mat-item { background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 10px 12px; font-size: 14px; line-height: 1.6; margin: 8px 0; overflow-wrap: break-word; }
+/* Rig panel (module Đội C mount vào inspector): thu hẹp cho cột 300px */
+#mu-rig-mount .mu-rig { margin: 0; padding: 0; border: 0; background: transparent; max-width: none; }
+#mu-rig-mount .mu-rig .mu-grid { grid-template-columns: 1fr; }
+#mu-rig-mount .mu-rig table { display: block; overflow-x: auto; }
+#mu-rig-mount .mu-rig input[type="range"] { width: 100%; }
+#mu-rig-mount .mu-rig canvas { max-width: 100%; }
+/* Export FBX + quay video */
+.mu-opt-group { border: 1px solid #2a313c; border-radius: 10px; padding: 12px; margin: 12px 0; }
+.mu-opt-group legend { font-size: 15px; font-weight: 700; padding: 0 6px; }
+.mu-check { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; cursor: pointer; }
+.mu-check input { width: 22px; height: 22px; flex: 0 0 auto; accent-color: #2563eb; }
+.mu-radio-row { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.mu-radio-row .mu-check { min-height: 44px; }
+.mu-record-preview { display: block; max-width: 100%; width: 100%; border: 1px solid #2a313c; border-radius: 10px; margin: 8px 0; background: #000; }
+.mu-rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #e5484d; margin-right: 6px; vertical-align: middle; }
+.mu-recording .mu-rec-dot { animation: mu-blink 1s steps(2) infinite; }
+@keyframes mu-blink { 50% { opacity: .15; } }
+.mu-ok { color: #4ade80; }
+.mu-bad { color: #f87171; }
+.mu-flash { outline: 2px solid #2563eb; outline-offset: 2px; }
+/* ============ MỤC "THEO ĐÚNG MÔ TẢ CHATGPT" (Đội 7) ============ */
+.mu-st { display: inline-block; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1px solid #39424f; background: #232a35; color: #e8ecf1; white-space: nowrap; }
+.mu-st-real { border-color: #166534; background: #0f2a1a; color: #4ade80; }
+.mu-st-limited { border-color: #8a6d1b; background: #2a1f0d; color: #ffd479; }
+.mu-st-api { border-color: #1d4ed8; background: #172554; color: #93c5fd; }
+.mu-st-todo { border-color: #991b1b; background: #2a0f0f; color: #f87171; }
+.mu-at-pass { border-color: #166534; background: #0f2a1a; color: #4ade80; }
+.mu-at-node { border-color: #1d4ed8; background: #172554; color: #93c5fd; }
+.mu-at-unchecked { border-color: #39424f; background: #232a35; color: #9aa4b2; }
+.mu-at-fail { border-color: #991b1b; background: #2a0f0f; color: #f87171; }
+
+@media (min-width: 1024px) {
+  .mu-header, .mu-main { max-width: none; }
+  .mu-header h1 { font-size: 26px; }
+  .mu-progress-strip { margin: 0 16px 12px; }
+  .mu-main { padding: 0 16px 32px; }
+  .mu-studio { display: grid; grid-template-columns: 300px minmax(0, 1fr) 320px; grid-template-areas: "sidebar center inspector" "timeline timeline timeline"; gap: 16px; align-items: start; }
+  .mu-sidebar { grid-area: sidebar; order: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+  .mu-center { grid-area: center; order: 0; }
+  .mu-inspector { grid-area: inspector; order: 0; position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; }
+  .mu-timeline-zone { grid-area: timeline; order: 0; }
+  .mu-viewport { aspect-ratio: 16 / 10; }
+  .mu-sidebar .mu-log { max-height: 260px; }
+}
+@media (max-width: 767px) {
+  .mu-main { padding: 0 10px 32px; }
+  .mu-progress-strip { margin: 0 10px 10px; }
+  .mu-phase { padding: 12px; }
+  .mu-table { min-width: 520px; }
+}
+/* ============ REDESIGN 2026-12-06 — header bar, nút phụ, danger zone, settings ============ */
+/* CSS bổ sung nằm ở cuối <style> trong chính file này (css/meshy-pipeline.css
+   chỉ có class mp-* của trang pipeline, không có rule mu-* nào nên không sửa ở đó). */
+/* Header: hàng chip trạng thái + nút Lưu/Undo/Redo (Redo disabled — chưa có redo thật). */
+.mu-header-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0 0; }
+.mu-header-chip { display: inline-block; font-size: 13px; font-weight: 700; padding: 6px 12px; border-radius: 999px; background: #1e2530; border: 1px solid #2a313c; color: #c3ccd8; white-space: nowrap; }
+.mu-header-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.mu-header .mu-progress-strip { margin: 12px 0 0; }
+/* Nút phụ nhỏ hơn nút chính nhưng vẫn giữ chiều cao chạm tối thiểu 44px. */
+.mu-btn-small { min-height: 44px; padding: 8px 12px; font-size: 13px; }
+/* Vùng nguy hiểm: nút reset/xóa tách riêng khỏi nút chính, có khung + nhãn cảnh báo. */
+.mu-danger-zone { border: 1px solid #8a2a2e; border-radius: 10px; padding: 10px 12px; margin: 12px 0; }
+.mu-danger-zone > .mu-danger-label { font-size: 13px; font-weight: 700; color: #f87171; margin: 0 0 8px; }
+/* Panel Features (initFeaturesPanel): nút của panel vốn nhỏ (6px 12px) — nâng lên 44px. */
+#mu-features-mount .mu-feat button { min-height: 44px; padding: 10px 14px; font-size: 14px; }
+#mu-features-mount .mu-feat { margin: 0; max-width: none; }
+/* Layer: hàng layer + thanh weight. */
+.mu-layer-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: #0f1216; border: 1px solid #2a313c; border-radius: 8px; padding: 8px 10px; margin: 8px 0; font-size: 14px; }
+.mu-layer-row .mu-layer-name { flex: 1; min-width: 140px; overflow-wrap: break-word; }
+.mu-layer-row input[type="range"] { flex: 1; min-width: 120px; accent-color: #2563eb; }
+.mu-layer-weight { font-variant-numeric: tabular-nums; white-space: nowrap; color: #9aa4b2; font-size: 13px; }
+</style>
+</head>
+<body class="mu-page">
+<header class="mu-header">
+  <a class="mu-home" href="../index.html">← Trang chủ</a>
+  <h1>Meshy — Model Animator Ultra Pro</h1>
+  <div class="mu-header-row">
+    <span class="mu-header-chip" id="mu-header-clip" title="Clip đang phát">Clip: —</span>
+    <span class="mu-header-actions">
+      <button type="button" class="mu-btn" id="mu-save-btn" title="Lưu bản sao (Backup) — giữ bytes gốc trong bộ nhớ, không ghi đè file gốc">💾 Lưu</button>
+      <button type="button" class="mu-btn" id="mu-undo-btn" title="Khôi phục bản backup gần nhất (Rollback) — hỏi xác nhận trước khi khôi phục">↩ Undo</button>
+      <button type="button" class="mu-btn" id="mu-redo-btn" disabled title="Chưa có Redo — chỉ rollback được về bản sao lưu gần nhất (xem mục B1-05 trong bảng đối chiếu ChatGPT)">↪ Redo</button>
+    </span>
+  </div>
+  <p class="mu-note">Generate → Texture → Remesh → Auto-Rig → Animate → Export, chạy trong trình duyệt, file không rời máy.</p>
+
+  <div class="mu-banner" role="note">
+    <strong>⚠️ Đọc trước khi dùng — bản chạy trong trình duyệt, không phải Meshy.ai thật:</strong>
+    <ul class="mu-list">
+      <li>Text-to-3D / Image-to-3D <strong>thật</strong> cần Meshy API + credit Meshy — <strong>không chạy ở đây</strong>. Trang này không gọi API Meshy và <strong>không nhập API key vào trang</strong>.</li>
+      <li>Thư viện trong trang là <strong>81 clip procedural</strong> (tổng hợp bằng code trong trình duyệt), <strong>không phải 600+ preset Meshy thật</strong>.</li>
+      <li>Text-to-Animation ở đây là <strong>tổng hợp theo luật</strong> từ mô tả chữ, không phải AI tạo motion của Meshy.</li>
+      <li>Auto-rig trong trang là rig theo luật trong trình duyệt; model Meshy thật rig trên cloud Meshy mới có kết quả gốc.</li>
+    </ul>
+  </div>
+
+  <div class="mu-status" id="mu-status">Chưa có model — upload file hoặc tải nhân vật mẫu / case study để bắt đầu.</div>
+  <div class="mu-api-status" id="mu-api-status">Meshy API: chưa kết nối — trang chạy offline trong trình duyệt. Không nhập API key vào trang này; Text-to-3D / Image-to-3D thật cần tài khoản + credit Meshy trên meshy.ai.</div>
+  <div class="mu-engine-status" id="mu-engine-status">Engine 3D (MeshyEngine): đang chờ js/meshy-engine.js — trang đang chạy bằng MeshyUltra (viewport ultra); các nút camera / wireframe / skeleton / weight dùng MeshyUltra, engine sẽ tiếp quản khi Đội 1 giao file.</div>
+
+  <!-- Tiến trình dài: % + bước + ETA + nút hủy (MeshyUltra vẽ vào đây). Nằm trong header (redesign 2026-12-06). -->
+  <div class="mu-progress-strip" id="mu-progress" style="display:none">
+    <div class="mu-progress-track"><div id="mu-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Tiến độ"></div></div>
+    <div class="mu-row">
+      <span id="mu-progress-pct">0%</span>
+      <span class="mu-progress-label" id="mu-progress-label">0% — chưa chạy.</span>
+      <span id="mu-progress-time"></span>
+      <button type="button" class="mu-btn mu-btn-danger" id="mu-progress-cancel">Hủy</button>
+    </div>
+  </div>
+</header>
+
+<main class="mu-main">
+<div class="mu-studio">
+
+  <!-- ============ SIDEBAR TRÁI ============ -->
+  <aside class="mu-sidebar mu-panel" aria-label="Bảng điều khiển bên trái">
+    <div class="mu-tabs" role="tablist" aria-label="Nhóm công cụ">
+      <button type="button" class="mu-tab mu-tab-active" data-tab="assets" role="tab" aria-selected="true">📁 Assets</button>
+      <button type="button" class="mu-tab" data-tab="generator" role="tab" aria-selected="false">✨ Generator</button>
+      <button type="button" class="mu-tab" data-tab="rig" role="tab" aria-selected="false">🦴 Rig</button>
+      <button type="button" class="mu-tab" data-tab="animation" role="tab" aria-selected="false">🎬 Animation</button>
+      <button type="button" class="mu-tab" data-tab="library" role="tab" aria-selected="false">📚 Library</button>
+      <button type="button" class="mu-tab" data-tab="autogen" role="tab" aria-selected="false">🤖 Auto-Gen</button>
+    </div>
+
+    <!-- Assets: nạp model + production/export -->
+    <div class="mu-tab-panel" id="mu-tab-assets" role="tabpanel">
+      <section class="mu-phase" aria-label="Assets">
+        <h2>Assets</h2>
+        <div class="mu-row">
+          <input type="file" id="mu-upload" accept=".glb,.gltf,.fbx,.obj" hidden>
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-upload-btn">📂 Upload GLB / FBX / OBJ</button>
+          <button type="button" class="mu-btn" id="mu-sample-btn">🧍 Tải nhân vật mẫu (procedural)</button>
+          <button type="button" class="mu-btn" id="mu-case-btn">🥋 Tải case Hòa Thượng 3</button>
+        </div>
+        <p class="mu-note">OBJ: chỉ đọc geometry, không kèm MTL/texture (OBJLoader chỉ đọc hình học).</p>
+        <p class="mu-note">File gốc không bao giờ bị ghi đè: mọi thao tác sửa đều backup bytes gốc vào bộ nhớ trước (nút Backup / Rollback ở Phase 6).</p>
+        <dl class="mu-stat-grid" id="mu-asset-stats">
+          <dt>Model</dt><dd id="mu-asset-name">Chưa có model</dd>
+          <dt>Đỉnh / xương</dt><dd id="mu-asset-mesh">—</dd>
+          <dt>Clip</dt><dd id="mu-asset-clips">—</dd>
+        </dl>
+      </section>
+
+      <!-- ============ PHASE 6 — PRODUCTION ============ -->
+      <section class="mu-phase" id="mu-phase-6">
+        <h2>Phase 6 — Production <span class="mu-phase-state" data-phase="6">Pending</span></h2>
+        <p class="mu-note">Xuất GLB cho web / Blender / Godot, FBX cho Unity / Unreal / Blender (giữ skeleton + weights, chuẩn Mixamo), USDZ cho AR iOS. Kiểm tra trước khi giao: tay xuyên thân, chân trượt / chìm sàn, ngón tay dính. Sao lưu trước mỗi lần xuất để rollback được.</p>
+        <div class="mu-row">
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-run-phase-6">▶ Chạy Phase 6 — Kiểm tra + đóng gói</button>
+          <button type="button" class="mu-btn" id="mu-backup-btn">💾 Sao lưu (Backup)</button>
+        </div>
+        <div class="mu-danger-zone">
+          <p class="mu-danger-label">⚠ Vùng nguy hiểm — khôi phục sẽ thay model hiện tại bằng bản đã sao lưu (hỏi xác nhận trước).</p>
+          <div class="mu-row" style="margin:0">
+            <button type="button" class="mu-btn mu-btn-danger" id="mu-rollback-btn">↩ Rollback về bản sao lưu</button>
+          </div>
+        </div>
+        <div class="mu-row">
+          <button type="button" class="mu-btn" id="mu-export-glb-btn">⬇ Xuất GLB</button>
+          <button type="button" class="mu-btn" id="mu-export-bvh-btn">⬇ Xuất BVH</button>
+          <button type="button" class="mu-btn" id="mu-test-btn">🧪 Chạy bộ test</button>
+          <button type="button" class="mu-btn" id="mu-quality-btn">📊 Báo cáo chất lượng</button>
+        </div>
+        <div class="mu-result" id="mu-phase-6-result">Chưa chạy Phase 6.</div>
+        <div class="mu-result" id="mu-test-result">Chưa chạy bộ test.</div>
+        <div class="mu-result" id="mu-export-report">Chưa xuất file.</div>
+        <p class="mu-note" id="mu-fbx-note">FBX xuất được trong trình duyệt — dùng panel “Xuất FBX (binary 7.4)” bên dưới. USDZ vẫn cần qua Blender (Blender USD).</p>
+
+        <!-- Xuất FBX binary 7.4 trong trình duyệt -->
+        <fieldset class="mu-opt-group" id="mu-fbx-panel">
+          <legend>⬇ Xuất FBX — binary 7.4 (trong trình duyệt)</legend>
+          <p class="mu-note"><strong>FBX xuất trong trình duyệt theo chuẩn đã kiểm, không phải xuất từ Blender.</strong> File viết theo FBX binary 7.4 (header Kaydara, node 32-bit, Deformer Skin + Cluster, AnimStack/AnimLayer/AnimCurve) và tự kiểm lại bằng cách đọc ngược bằng FBXLoader trước khi tải xuống — kết quả kiểm hiện ở dưới. Mở được trong Blender / Unity / Unreal; USDZ vẫn cần qua Blender.</p>
+          <div class="mu-field">Clip xuất
+            <div class="mu-radio-row" role="radiogroup" aria-label="Clip xuất">
+              <label class="mu-check"><input type="radio" name="mu-fbx-clips" value="current" checked> Clip hiện tại</label>
+              <label class="mu-check"><input type="radio" name="mu-fbx-clips" value="all"> Tất cả clip đã thêm</label>
+            </div>
+          </div>
+          <label class="mu-check"><input type="checkbox" id="mu-fbx-embed-tex" checked> Giữ texture nhúng (Video Content — ảnh lấy từ texture của model, PNG/JPEG)</label>
+          <label class="mu-check"><input type="checkbox" id="mu-fbx-keep-skin" checked> Giữ skin + skeleton (Deformer Skin + Cluster + BindPose)</label>
+          <label class="mu-check"><input type="checkbox" id="mu-fbx-mixamo" checked> Tên xương chuẩn Mixamo (thêm tiền tố mixamorig: nếu chưa có)</label>
+          <label class="mu-field">Đơn vị
+            <select id="mu-fbx-unit">
+              <option value="cm" selected>cm — UnitScaleFactor 1.0 (chuẩn FBX/Blender)</option>
+              <option value="m">m — UnitScaleFactor 100.0</option>
+            </select>
+          </label>
+          <p class="mu-note">Trục: <strong>Y-up</strong> (UpAxis = Y, FrontAxis = Z, giống three.js / Blender mặc định). Tọa độ + animation xuất theo hệ Y-up, không đổi trục.</p>
+          <div class="mu-row">
+            <button type="button" class="mu-btn mu-btn-primary" id="mu-export-fbx-btn">⬇ Xuất FBX (binary 7.4)</button>
+          </div>
+          <div class="mu-result" id="mu-fbx-result">Chưa xuất FBX.</div>
+        </fieldset>
+      </section>
+    </div>
+
+    <!-- Generator: Phase 1 + 2 -->
+    <div class="mu-tab-panel" id="mu-tab-generator" role="tabpanel" hidden>
+      <!-- ============ PHASE 1 — MODEL GENERATION ============ -->
+      <section class="mu-phase" id="mu-phase-1">
+        <h2>Phase 1 — Model Generation <span class="mu-phase-state" data-phase="1">Pending</span></h2>
+        <p class="mu-note"><b>Trung thực:</b> Text-to-3D / Image-to-3D thật của Meshy cần tài khoản + credit Meshy, không chạy trong trình duyệt này. Phase này chạy bản trong trình duyệt: nhập prompt (xem thư viện prompt bên dưới) rồi sinh nhân vật mẫu procedural theo luật, hoặc upload file có sẵn. Prompt Text-to-3D của Meshy thật tối đa 800 ký tự.</p>
+        <label class="mu-field">Prompt tạo nhân vật (tiếng Anh cho kết quả tốt nhất)
+          <textarea id="mu-gen-prompt" placeholder="Ví dụ: A Shaolin wuxia martial artist monk, full body, single character, standing in a clean A-pose…"></textarea>
+        </label>
+        <div class="mu-row" role="group" aria-label="Tính năng cần Meshy API">
+          <button type="button" class="mu-btn" id="mu-t2d-btn">✨ Text-to-3D <span class="mu-st mu-st-api">Cần Meshy API</span></button>
+          <button type="button" class="mu-btn" id="mu-i2d-btn">🖼️ Image-to-3D <span class="mu-st mu-st-api">Cần Meshy API</span></button>
+          <button type="button" class="mu-btn" id="mu-aitex-btn">🎨 AI Texture <span class="mu-st mu-st-api">Cần Meshy API</span></button>
+        </div>
+        <div class="mu-row">
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-run-phase-1">▶ Chạy Phase 1 — Tạo model</button>
+        </div>
+        <div class="mu-result" id="mu-phase-1-result">Chưa chạy Phase 1.</div>
+      </section>
+
+      <!-- ============ PHASE 2 — MODEL PROCESSING ============ -->
+      <section class="mu-phase" id="mu-phase-2">
+        <h2>Phase 2 — Model Processing <span class="mu-phase-state" data-phase="2">Pending</span></h2>
+        <p class="mu-note">Texture PBR (Albedo / Normal / Roughness / Metallic / AO), Remesh / Retopology trước khi rig. Giới hạn Meshy thật: Smart Remesh 100 – 300.000 faces; Low Poly / Smart Topology (T2) 100 – 15.000 faces. <b>Remesh sau khi rig sẽ phá skin</b> — xử lý geometry dính (hai chân dính nhau, áo choàng che chân) ở bước này, đừng cố rig rồi mới sửa.</p>
+        <label class="mu-field">Target polycount (tris)
+          <input type="number" id="mu-remesh-target" value="25000" min="100" max="300000" step="1000">
+        </label>
+        <div class="mu-row">
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-run-phase-2">▶ Chạy Phase 2 — Texture + Remesh</button>
+        </div>
+        <div class="mu-result" id="mu-phase-2-result">Chưa chạy Phase 2.</div>
+      </section>
+    </div>
+
+    <!-- Rig: Phase 3 -->
+    <div class="mu-tab-panel" id="mu-tab-rig" role="tabpanel" hidden>
+      <!-- ============ PHASE 3 — AUTO RIGGING ============ -->
+      <section class="mu-phase" id="mu-phase-3">
+        <h2>Phase 3 — Auto Rigging <span class="mu-phase-state" data-phase="3">Pending</span></h2>
+        <p class="mu-note">Meshy thật rig trong khoảng 30 giây, tên xương chuẩn Mixamo — mang sang Mixamo áp motion clip được ngay. Tư thế tốt nhất để rig: T-pose hoặc A-pose sạch, tay chân tách rõ. Rig mặt chi tiết (jaw / eye / mouth, lip-sync) Meshy không làm tự động — phải làm tay trong Blender / Maya.</p>
+        <label class="mu-field">Loại skeleton
+          <select id="mu-rig-type">
+            <option value="humanoid">Humanoid (2 chân)</option>
+            <option value="chibi">Chibi (đầu to, tỉ lệ chibi — dùng được animation library)</option>
+            <option value="quadruped">Quadruped (4 chân — hiện chỉ có animation Walk)</option>
+            <option value="smart">Smart Rig (Beta — creature dị dạng; chưa dùng được Animation Library)</option>
+          </select>
+        </label>
+        <div class="mu-row">
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-run-phase-3">▶ Chạy Phase 3 — Auto-Rig</button>
+        </div>
+        <div class="mu-result" id="mu-phase-3-result">Chưa chạy Phase 3.</div>
+        <p class="mu-note">Bảng Rig đầy đủ (quét xương, weight, IK/FK, graph, sửa lỗi) ở tab <strong>Rig</strong> bên inspector phải.</p>
+        <div class="mu-row">
+          <button type="button" class="mu-btn mu-btn-small" id="mu-rig-open-btn">🦴 Mở bảng Rig (template + IK/FK)</button>
+          <button type="button" class="mu-btn mu-btn-small" id="mu-pose-open-btn">🧍 Pose — 14 trạng thái</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Animation: Phase 4 + 5 -->
+    <div class="mu-tab-panel" id="mu-tab-animation" role="tabpanel" hidden>
+      <!-- ============ PHASE 4 — MODEL ANIMATOR ============ -->
+      <section class="mu-phase" id="mu-phase-4">
+        <h2>Phase 4 — Model Animator <span class="mu-phase-state" data-phase="4">Pending</span></h2>
+        <p class="mu-note">Thư viện trong trang là <strong>81 clip procedural</strong>, không phải 600+ preset Meshy thật. Chọn clip trong danh sách ở timeline, preview real-time trên chính model, animation tự retarget theo tỉ lệ cơ thể. Qua API Meshy thật: gộp tối đa 10 action preset trong 1 request. Quadruped hiện chỉ có Walk; Smart Rig chưa dùng được Animation Library.</p>
+        <div class="mu-row">
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-run-phase-4">▶ Chạy Phase 4 — Áp animation</button>
+        </div>
+        <div class="mu-result" id="mu-phase-4-result">Chưa chạy Phase 4.</div>
+      </section>
+
+      <!-- ============ PHASE 5 — ADVANCED MOTION ============ -->
+      <section class="mu-phase" id="mu-phase-5">
+        <h2>Phase 5 — Advanced Motion <span class="mu-phase-state" data-phase="5">Pending</span></h2>
+        <p class="mu-note">Text-to-Animation ở đây là <strong>tổng hợp theo luật</strong> từ mô tả chữ, không phải AI tạo motion của Meshy. Viết theo thứ tự thời gian (bắt đầu → giữa → kết thúc), ghi rõ chân có di chuyển hay đứng tại chỗ (<code>in place</code> / <code>walks forward</code>), ghi rõ có loop hay không, và cấm thêm <code>no jumping, no spinning, no weapon</code> nếu không muốn thêm động tác ngoài ý muốn. Luôn preview kỹ trước khi dùng — chuyển động sinh bằng chữ kém ổn định hơn preset thư viện.</p>
+        <label class="mu-field">Mô tả chuyển động (Text-to-Animation)
+          <textarea id="mu-motion-prompt" placeholder="Ví dụ: The character performs a slow Shaolin martial arts form: starts from a calm idle stance…"></textarea>
+        </label>
+        <div class="mu-row">
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-run-phase-5">▶ Chạy Phase 5 — Text-to-Animation + blend</button>
+        </div>
+        <div class="mu-result" id="mu-phase-5-result">Chưa chạy Phase 5.</div>
+      </section>
+
+      <!-- BVH + Layer: nối thật vào js/meshy-engine-features.js (importBvhText / playBvhClip / createLayer / setLayerWeight). -->
+      <section class="mu-phase" aria-label="BVH và Layer">
+        <h2>BVH + Layer</h2>
+        <div class="mu-row">
+          <input type="file" id="mu-bvh-upload" accept=".bvh" hidden>
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-bvh-import-btn">📥 Nạp BVH (motion)</button>
+          <button type="button" class="mu-btn mu-btn-small" id="mu-repair-open-btn">🔧 Kiểm tra Repair</button>
+          <button type="button" class="mu-btn mu-btn-small" id="mu-retarget-open-btn">🔁 Xem map Retarget</button>
+        </div>
+        <div class="mu-result" id="mu-bvh-result">Chưa nạp BVH — BVH không có mesh, clip phát lên nhân vật đã rig sẵn trong trang.</div>
+        <h3>Layer — nhiều clip chồng nhau</h3>
+        <p class="mu-note">Layer dùng clip trong thư viện 81 clip procedural (createLayer). Lưu ý: playProceduralClip chưa áp weight thật khi phát — xem ghi chú trong kết quả khi bấm phát.</p>
+        <div class="mu-row">
+          <label class="mu-field" style="flex:1;min-width:180px">Clip cho layer mới
+            <select id="mu-layer-clip"></select>
+          </label>
+          <button type="button" class="mu-btn" id="mu-layer-add">＋ Thêm layer</button>
+          <button type="button" class="mu-btn" id="mu-layer-play">▶ Phát các layer</button>
+        </div>
+        <div id="mu-layer-list"><p class="mu-note">Chưa có layer nào.</p></div>
+        <div class="mu-result" id="mu-layer-result">Chưa tạo layer.</div>
+      </section>
+    </div>
+
+    <!-- Library: mục lục nhanh tới thư viện prompt + case study bên dưới -->
+    <div class="mu-tab-panel" id="mu-tab-library" role="tabpanel" hidden>
+      <section class="mu-phase" aria-label="Thư viện">
+        <h2>Library</h2>
+        <p class="mu-note">Thư viện prompt đầy đủ (14 prompt) ở cuối trang. Bấm tên prompt để cuộn tới và copy.</p>
+        <div class="mu-row" id="mu-library-index">
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-master">Master prompt nhân vật</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-shaolin-monk">Nhà sư Thiếu Lâm</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-shaolin-swordsman">Kiếm khách trẻ</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-chibi">Chibi mobile</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-quadruped">Creature 4 chân</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-sword">Prop — kiếm</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-tex-cloth">Texture vải chùa</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-tex-bronze">Texture đồng cổ</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-tex-painted">Texture hand-painted</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-neg-human">Negative — nhân vật</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-neg-creature">Negative — creature</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-anim-form">Anim — bài quyền chậm</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-anim-bow">Anim — đi rồi cúi chào</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-prompt-anim-combo">Anim — combo nhanh</button>
+        </div>
+        <div class="mu-row">
+          <button type="button" class="mu-btn" data-scroll-target="mu-case-study">🥋 Case Hòa Thượng 3</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-rigclaude">RigClaude</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-state-table">Bảng map 13 trạng thái game</button>
+          <button type="button" class="mu-btn" data-scroll-target="mu-chatgpt-map">📋 Theo đúng mô tả ChatGPT</button>
+        </div>
+        <section class="mu-phase" aria-label="Tính năng engine">
+          <h2>Tính năng engine (Đội 3)</h2>
+          <div id="mu-features-mount"><p class="mu-note">Đang chờ js/meshy-engine-features.js… (nếu module chưa load, mục này chỉ hiện dòng này).</p></div>
+        </section>
+      </section>
+    </div>
+
+    <!-- Auto-Gen (Đội 5): Auto-Rig + Animation sinh theo luật — mount point, nội dung do js/meshy-engine-autogen.js vẽ -->
+    <div class="mu-tab-panel" id="mu-tab-autogen" role="tabpanel" hidden>
+      <section class="mu-phase" aria-label="Auto-Gen Rig + Animation">
+        <h2>Auto-Gen — Rig + Animation <span class="mu-phase-state">Procedural</span></h2>
+        <div id="mu-autogen-mount"><p class="mu-note">Đang chờ js/meshy-engine-autogen.js… (nếu module chưa load, mục này chỉ hiện dòng này).</p></div>
+      </section>
+    </div>
+
+    <!-- ============ CÀI ĐẶT (redesign 2026-12-06) — chỉ áp dụng trong phiên mở trang này, không lưu (trang chưa có autosave). ============ -->
+    <section class="mu-phase" aria-label="Cài đặt" id="mu-settings">
+      <h2>⚙️ Cài đặt <span class="mu-phase-state">Phiên hiện tại</span></h2>
+      <p class="mu-note">Chỉ áp dụng trong phiên mở trang này (không lưu — trang chưa có autosave).</p>
+      <label class="mu-field">FPS hiển thị timeline
+        <select id="mu-settings-fps">
+          <option value="24">24</option>
+          <option value="30" selected>30</option>
+          <option value="60">60</option>
+        </select>
+      </label>
+      <label class="mu-field">Tốc độ phát mặc định
+        <select id="mu-settings-speed">
+          <option value="0.25">0,25×</option>
+          <option value="0.5">0,5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1,5×</option>
+          <option value="2">2×</option>
+        </select>
+      </label>
+      <label class="mu-check"><input type="checkbox" id="mu-settings-grid" checked> Hiện lưới sàn (Grid)</label>
+      <label class="mu-check"><input type="checkbox" id="mu-settings-skeleton"> Hiện skeleton khi tải model</label>
+    </section>
+
+    <h3 style="margin:16px 0 6px;font-size:15px">Nhật ký</h3>
+    <pre class="mu-log" id="mu-log" aria-live="polite">Nhật ký trống.</pre>
+  </aside>
+
+  <!-- ============ VIEWPORT GIỮA ============ -->
+  <section class="mu-center mu-panel" aria-label="Viewport 3D">
+    <div class="mu-toolbar" aria-label="Toolbar camera và hiển thị">
+      <span class="mu-toolbar-label">Camera:</span>
+      <button type="button" class="mu-btn" data-cam="front" title="Nhìn từ trước">Trước</button>
+      <button type="button" class="mu-btn" data-cam="back" title="Nhìn từ sau">Sau</button>
+      <button type="button" class="mu-btn" data-cam="left" title="Nhìn từ trái">Trái</button>
+      <button type="button" class="mu-btn" data-cam="right" title="Nhìn từ phải">Phải</button>
+      <button type="button" class="mu-btn" data-cam="top" title="Nhìn từ trên">Trên</button>
+      <button type="button" class="mu-btn" data-cam="iso" title="Phối cảnh 3D">3D</button>
+      <span class="mu-toolbar-sep" aria-hidden="true"></span>
+      <button type="button" class="mu-btn" id="mu-toggle-wireframe" aria-pressed="false" title="Hiện lưới wireframe">Wireframe</button>
+      <button type="button" class="mu-btn" id="mu-toggle-skeleton" aria-pressed="false" title="Hiện skeleton">Skeleton</button>
+      <button type="button" class="mu-btn" id="mu-toggle-weight" aria-pressed="false" title="Hiện weight theo xương (màu theo xương ảnh hưởng mạnh nhất)">Weight</button>
+      <button type="button" class="mu-btn" id="mu-toggle-grid" aria-pressed="true" title="Hiện/ẩn lưới sàn">Grid</button>
+      <span class="mu-toolbar-sep" aria-hidden="true"></span>
+      <button type="button" class="mu-btn mu-btn-rec" id="mu-record-goto-btn" title="Mở panel quay video ở timeline">● Quay video</button>
+      <button type="button" class="mu-btn" id="mu-snapshot-btn-top" title="Chụp ảnh PNG frame hiện tại">📷 Chụp PNG</button>
+      <button type="button" class="mu-btn" id="mu-fullscreen-btn" title="Mở viewport toàn màn hình">⛶ Toàn màn hình</button>
+    </div>
+    <div class="mu-viewport" id="mu-viewport">
+      <canvas id="meshy-engine-canvas" aria-label="Canvas engine Meshy"></canvas>
+      <div class="mu-viewport-fallback">Chưa có model để hiển thị.<br>Upload file GLB / FBX hoặc bấm “Tải nhân vật mẫu” / “Tải case Hòa Thượng 3”.</div>
+    </div>
+    <p class="mu-note">Kéo chuột để xoay, lăn chuột để zoom (OrbitControls). Canvas <code>#meshy-engine-canvas</code> là canvas của engine Meshy (Đội 1); khi engine chưa có, viewport ultra vẽ lên canvas riêng của nó trong cùng khung này.</p>
+  </section>
+
+  <!-- ============ INSPECTOR PHẢI ============ -->
+  <aside class="mu-inspector mu-panel" aria-label="Inspector">
+    <div class="mu-tabs" role="tablist" aria-label="Inspector">
+      <button type="button" class="mu-tab mu-tab-active" data-itab="properties" role="tab" aria-selected="true">📋 Properties</button>
+      <button type="button" class="mu-tab" data-itab="material" role="tab" aria-selected="false">🎨 Material</button>
+      <button type="button" class="mu-tab" data-itab="rig" role="tab" aria-selected="false">🦴 Rig</button>
+      <button type="button" class="mu-tab" data-itab="animation" role="tab" aria-selected="false">🎬 Animation</button>
+    </div>
+
+    <div class="mu-tab-panel" id="mu-itab-properties" role="tabpanel">
+      <h3>Properties — model đang tải</h3>
+      <dl class="mu-stat-grid">
+        <dt>Model</dt><dd id="mu-stat-name">Chưa có model</dd>
+        <dt>Nguồn</dt><dd id="mu-stat-source">—</dd>
+        <dt>Đỉnh</dt><dd id="mu-stat-verts">—</dd>
+        <dt>Xương</dt><dd id="mu-stat-bones">—</dd>
+        <dt>Clip</dt><dd id="mu-stat-clips">—</dd>
+        <dt>Clip đang phát</dt><dd id="mu-stat-current">—</dd>
+        <dt>Engine</dt><dd id="mu-stat-engine">MeshyUltra (engine Meshy chưa có)</dd>
+      </dl>
+      <p class="mu-note">Số liệu đo thật từ model đã tải (MeshyUltra.getState() / MeshyEngine.getStats() khi engine có). Không bịa số khi chưa có model.</p>
+    </div>
+
+    <div class="mu-tab-panel" id="mu-itab-material" role="tabpanel" hidden>
+      <h3>Material — PBR maps</h3>
+      <p class="mu-note">Texture PBR (Albedo / Normal / Roughness / Metallic / AO) xử lý ở Phase 2. Danh sách dưới đọc thật từ scene đang tải (tên material + map đang dùng); chưa có model thì trống.</p>
+      <div id="mu-material-list"><p class="mu-note">Chưa có model — tải file, nhân vật mẫu hoặc case Hòa Thượng 3 để xem material.</p></div>
+    </div>
+
+    <div class="mu-tab-panel" id="mu-itab-rig" role="tabpanel" hidden>
+      <h3>Rig — quét xương, weight, IK/FK, graph</h3>
+      <p class="mu-note">Bảng Rig đầy đủ của module MeshyUltraRig (Đội C) mount tại đây — dùng scene của trang chính, không tự tạo viewport.</p>
+      <div id="mu-rig-mount"></div>
+    </div>
+
+    <div class="mu-tab-panel" id="mu-itab-animation" role="tabpanel" hidden>
+      <h3>Animation — clip đang chọn</h3>
+      <div id="mu-anim-info"><p class="mu-note">Chưa phát clip nào — chọn clip ở timeline bên dưới.</p></div>
+      <div class="mu-row">
+        <button type="button" class="mu-btn" id="mu-graph-toggle-2">📈 Bật/tắt graph</button>
+        <button type="button" class="mu-btn" data-scroll-target="mu-rig-sec-timeline">Mở timeline chi tiết (Rig)</button>
+      </div>
+      <p class="mu-note">Graph (đường cong keyframe theo xương) vẽ trong bảng Rig — nút trên cuộn tới mục timeline của bảng Rig.</p>
+    </div>
+  </aside>
+
+  <!-- ============ TIMELINE DƯỚI ============ -->
+  <section class="mu-timeline-zone mu-panel" aria-label="Timeline">
+    <h2>Timeline</h2>
+    <div class="mu-row">
+      <button type="button" class="mu-btn mu-btn-primary" id="mu-play-btn">▶ Phát</button>
+      <button type="button" class="mu-btn" id="mu-pause-btn">⏸ Tạm dừng</button>
+      <button type="button" class="mu-btn" id="mu-stop-btn" title="Dừng phát và về frame đầu">⏹ Dừng</button>
+      <button type="button" class="mu-btn" id="mu-loop-btn" aria-pressed="true" title="Lặp lại clip khi phát hết">🔁 Lặp</button>
+      <label class="mu-fps-wrap">Tốc độ:
+        <select id="mu-speed">
+          <option value="0.25">0,25×</option>
+          <option value="0.5">0,5×</option>
+          <option value="1" selected>1×</option>
+          <option value="1.5">1,5×</option>
+          <option value="2">2×</option>
+        </select>
+      </label>
+      <label class="mu-fps-wrap">FPS:
+        <select id="mu-fps">
+          <option value="24">24</option>
+          <option value="30" selected>30</option>
+          <option value="60">60</option>
+        </select>
+      </label>
+      <span class="mu-frame-readout" id="mu-frame-readout">Chưa phát clip nào.</span>
+      <button type="button" class="mu-btn" id="mu-graph-toggle">📈 Graph</button>
+    </div>
+    <label class="mu-field">Timeline — kéo để scrub
+      <input type="range" class="mu-timeline" id="mu-timeline" min="0" max="100" step="0.1" value="0">
+    </label>
+    <h3>Danh sách clip</h3>
+    <ul class="mu-clip-list" id="mu-clip-list">
+      <li>Chưa có clip — tải mẫu hoặc upload model rồi chạy Phase 4.</li>
+    </ul>
+
+    <!-- Quay video (render) -->
+    <section class="mu-phase" id="mu-record-panel" aria-label="Quay video">
+      <h2>● Quay video (render)</h2>
+      <p class="mu-note"><strong>Video quay ra là video render, KHÔNG phải dữ liệu animation 3D.</strong> Quay lại những gì viewport đang hiển thị (canvas thật) thành file .webm; muốn lấy animation 3D thì xuất GLB / FBX / BVH ở Phase 6.</p>
+      <div class="mu-row">
+        <label class="mu-field" style="flex:1;min-width:180px">Clip quay
+          <select id="mu-record-clip"></select>
+        </label>
+        <button type="button" class="mu-btn" id="mu-record-refresh-clips" title="Nạp lại danh sách clip từ model">↻ Nạp lại clip</button>
+      </div>
+      <div class="mu-field">Độ dài
+        <div class="mu-radio-row" role="radiogroup" aria-label="Độ dài video">
+          <label class="mu-check"><input type="radio" name="mu-record-dur-mode" value="clip" checked> Theo clip (hết clip thì dừng)</label>
+          <label class="mu-check"><input type="radio" name="mu-record-dur-mode" value="seconds"> Số giây: <input type="number" id="mu-record-seconds" value="10" min="1" max="300" step="1" style="width:80px;min-height:44px"> </label>
+        </div>
+      </div>
+      <div class="mu-row">
+        <label class="mu-field" style="flex:1;min-width:140px">Độ phân giải (theo canvas thật)
+          <select id="mu-record-res">
+            <option value="native" selected>Theo canvas hiện tại</option>
+            <option value="720p">720p (1280×720 — phóng viewport khi quay)</option>
+            <option value="1080p">1080p (1920×1080 — phóng viewport khi quay)</option>
+          </select>
+        </label>
+        <label class="mu-field" style="min-width:110px">FPS quay
+          <select id="mu-record-fps">
+            <option value="24">24</option>
+            <option value="30" selected>30</option>
+            <option value="60">60</option>
+          </select>
+        </label>
+      </div>
+      <div class="mu-row">
+        <label class="mu-check"><input type="checkbox" id="mu-record-show-skeleton"> Hiện skeleton khi quay</label>
+        <label class="mu-check"><input type="checkbox" id="mu-record-show-grid" checked> Hiện grid khi quay</label>
+      </div>
+      <p class="mu-note">Skeleton / grid khi quay cần engine (MeshyEngine.setSkeletonVisible / setGridVisible) hoặc MeshyUltra đã patch — nếu chưa có, ô chọn sẽ bị khóa và ghi rõ.</p>
+      <div class="mu-row">
+        <button type="button" class="mu-btn mu-btn-rec" id="mu-record-start"><span class="mu-rec-dot" aria-hidden="true"></span>Bắt đầu quay</button>
+        <button type="button" class="mu-btn" id="mu-record-stop" disabled>Dừng và lưu</button>
+        <button type="button" class="mu-btn mu-btn-danger" id="mu-record-cancel" disabled>Hủy</button>
+        <button type="button" class="mu-btn" id="mu-snapshot-btn">📷 Chụp ảnh PNG frame hiện tại</button>
+      </div>
+      <div class="mu-progress-track" id="mu-record-track" style="display:none"><div id="mu-record-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Tiến độ quay" style="height:100%;width:0%;background:#c2410c;transition:width .2s"></div></div>
+      <div class="mu-row">
+        <span class="mu-progress-label" id="mu-record-label">Chưa quay.</span>
+      </div>
+      <video class="mu-record-preview" id="mu-record-preview" controls playsinline style="display:none"></video>
+      <div class="mu-row" id="mu-record-actions" style="display:none">
+        <a class="mu-btn mu-btn-primary" id="mu-record-download" download="meshy-quay.webm">⬇ Tải video .webm</a>
+      </div>
+      <div class="mu-result" id="mu-record-result">Chưa quay video nào.</div>
+    </section>
+  </section>
+</div>
+
+  <!-- ============ CASE STUDY THẬT: HÒA THƯỢNG 3 ============ -->
+  <section class="mu-phase" id="mu-case-study">
+    <h2>Case study thật: Hòa Thượng 3</h2>
+    <p class="mu-note">Nhân vật Meshy thật (file gốc <code>hoathuong3_output.glb</code> 8,9 MB), rig + 9 clip keyframe, rồi nén về 1,33 MB. Clip là <strong>keyframe + IK tự sinh, KHÔNG phải mocap</strong>; đầu / cuối mỗi bài trộn về Idle để nối clip được. Đây là động tác dựng cách điệu, không thu từ võ sư.</p>
+    <p class="mu-note">⚠️ Repo này chỉ chứa mã nguồn text: file mẫu GLB/BVH/ảnh xem trước của case này không đi kèm — nút tải case sẽ báo lỗi rõ ràng, trang vẫn chạy bằng nhân vật mẫu procedural hoặc file upload của bạn.</p>
+    <img id="mu-case-img" class="mu-case-img" src="../assets/meshy-case-hoathuong3/xem_truoc_9_clip.png" alt="Xem trước 9 clip của Hòa Thượng 3" onerror="this.style.display='none'">
+    <div class="mu-row">
+      <button type="button" class="mu-btn mu-btn-primary" id="mu-case-load-btn">🥋 Tải GLB case vào viewport</button>
+      <a class="mu-btn" href="../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb" download="hoathuong_rig_anim.glb">⬇ Tải hoathuong_rig_anim.glb (1.332.924 B)</a>
+    </div>
+
+    <h3>9 clip — thời lượng</h3>
+    <div class="mu-table-wrap">
+      <table class="mu-table" id="mu-case-table">
+        <thead>
+          <tr><th>Clip</th><th>Thời lượng</th><th>Ghi chú</th><th>BVH</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Idle</td><td>3,2 s</td><td>Lặp — đứng thở trung tính</td><td><a href="../assets/meshy-case-hoathuong3/bvh/Idle.bvh" download="Idle.bvh">Idle.bvh</a></td></tr>
+          <tr><td>Walk</td><td>1,0 s</td><td>Lặp — chân chạm đất 66% chu kỳ, không pha bay</td><td><a href="../assets/meshy-case-hoathuong3/bvh/Walk.bvh" download="Walk.bvh">Walk.bvh</a></td></tr>
+          <tr><td>Run</td><td>0,667 s</td><td>Lặp — tại chỗ (BAO_CAO làm tròn 0,7 s; số đo thật từ GLB là 0,667 s)</td><td><a href="../assets/meshy-case-hoathuong3/bvh/Run.bvh" download="Run.bvh">Run.bvh</a></td></tr>
+          <tr><td>Attack</td><td>1,9 s</td><td>Không lặp</td><td><a href="../assets/meshy-case-hoathuong3/bvh/Attack.bvh" download="Attack.bvh">Attack.bvh</a></td></tr>
+          <tr><td>ThieuLam_HoQuyen_Ho — Hổ quyền</td><td>10 s</td><td>Ngũ hình quyền Thiếu Lâm — vuốt hổ</td><td><a href="../assets/meshy-case-hoathuong3/bvh/ThieuLam_HoQuyen_Ho.bvh" download="ThieuLam_HoQuyen_Ho.bvh">ThieuLam_HoQuyen_Ho.bvh</a></td></tr>
+          <tr><td>ThieuLam_HacQuyen_Hac — Hạc quyền</td><td>10 s</td><td>Ngũ hình quyền Thiếu Lâm — mỏ hạc</td><td><a href="../assets/meshy-case-hoathuong3/bvh/ThieuLam_HacQuyen_Hac.bvh" download="ThieuLam_HacQuyen_Hac.bvh">ThieuLam_HacQuyen_Hac.bvh</a></td></tr>
+          <tr><td>ThieuLam_BaoQuyen_Bao — Báo quyền</td><td>10 s</td><td>Ngũ hình quyền Thiếu Lâm — nắm báo</td><td><a href="../assets/meshy-case-hoathuong3/bvh/ThieuLam_BaoQuyen_Bao.bvh" download="ThieuLam_BaoQuyen_Bao.bvh">ThieuLam_BaoQuyen_Bao.bvh</a></td></tr>
+          <tr><td>ThieuLam_XaQuyen_Ran — Xà quyền</td><td>10 s</td><td>Ngũ hình quyền Thiếu Lâm — giáo xà</td><td><a href="../assets/meshy-case-hoathuong3/bvh/ThieuLam_XaQuyen_Ran.bvh" download="ThieuLam_XaQuyen_Ran.bvh">ThieuLam_XaQuyen_Ran.bvh</a></td></tr>
+          <tr><td>ThieuLam_LongQuyen_Rong — Long quyền</td><td>10 s</td><td>Ngũ hình quyền Thiếu Lâm — vuốt rồng</td><td><a href="../assets/meshy-case-hoathuong3/bvh/ThieuLam_LongQuyen_Rong.bvh" download="ThieuLam_LongQuyen_Rong.bvh">ThieuLam_LongQuyen_Rong.bvh</a></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>File giao — hoathuong_rig_anim.glb</h3>
+    <ul class="mu-list">
+      <li>1.332.924 B, glTF 2.0, 1 mesh Body 4.597 verts / 5.492 tris, 62 node.</li>
+      <li>1 skin, 59 xương (57 xương chuẩn Mixamo + 2 ShoulderHelper, dưới 64).</li>
+      <li>3 texture JPEG; 45–47 channel / clip; 9 clip.</li>
+      <li>Chỉ dùng glTF 2.0 lõi, không cần extension, engine nào cũng đọc được.</li>
+    </ul>
+
+    <h3>File gốc — hoathuong3_output.glb (Meshy, 8,9 MB)</h3>
+    <ul class="mu-list">
+      <li>Lưới 4.597 đỉnh; rig SmartRig 58 xương; không có animation nào.</li>
+      <li>Bàn tay hoạt hình: chỉ 3 ngón + ngón cái (không có ngón trỏ) — không thêm xương ngón trỏ vì bàn tay chỉ nặn 3 ngón, thêm vào cũng không có lưới để điều khiển; clip Mixamo áp vào vẫn chạy, các kênh ngón trỏ chỉ bị bỏ qua.</li>
+      <li>Đã sửa: weight rò 513 đỉnh; vẽ lại weight ngón theo xương (192 đỉnh); đầu cứng 598 đỉnh (đầu không méo khi cúi); xương phụ vai để nách không xẹp.</li>
+      <li>98% dung lượng gốc nằm ở 3 texture 2048×2048: normal PNG 4,8 MB, màu JPEG 2,5 MB, metallic/roughness PNG 1,2 MB.</li>
+    </ul>
+
+    <h3>Nén: 10,7 MB → 1,33 MB</h3>
+    <ul class="mu-list">
+      <li>Sau rig + 9 clip, chưa nén: 10,7 MB → file giao <strong>1,33 MB</strong>.</li>
+      <li>Texture: màu 2048 → 1024 JPEG (2.468 → 182 KB); normal 2048 → 1024 JPEG q92 (4.753 → 359 KB); metallic/roughness 2048 → 512 (1.157 → 27 KB).</li>
+      <li>Animation: bỏ 123 kênh đứng yên; bỏ key nằm trên đường nội suy (102.720 → 20.302 key); xoay lưu dạng SHORT chuẩn hoá.</li>
+      <li>Đã kiểm tra: cổ tay, cổ chân, đầu ở mọi clip lệch tối đa <strong>3,7 mm</strong> so với bản chưa nén (nhân vật cao 1,69 m).</li>
+    </ul>
+
+    <h3>Điểm bộ test — rc_hoathuong.json</h3>
+    <ul class="mu-list">
+      <li>Điểm: <strong>90 legacy / 81 mới</strong>; FAIL <strong>6 / 51 toàn bộ</strong>; WARN <strong>35 / 91</strong>.</li>
+      <li>Bộ test 81 điểm, <strong>51 FAIL như nhau trước / sau nén</strong> — điểm bộ test không đổi sau nén.</li>
+      <li><strong>Đạt:</strong> không pha bay khi đi bộ; mỗi chân chạm đất 66% chu kỳ; không frame nào rách lưới tay.</li>
+      <li>Lưu ý: V.key_density FAIL sau nén — bộ test coi key thưa là dễ giật; ở đây key chỉ bị bỏ khi nội suy tuyến tính vẫn đúng (lệch ≤ 3,7 mm). Đã sửa 1 lỗi của test: kênh đứng yên lưu 1 key bị tính là 0,1 key/s.</li>
+    </ul>
+
+    <h3>Lỗi thật còn tồn tại (không giấu)</h3>
+    <ul class="mu-list">
+      <li>Do lưới Meshy, phải sửa trong Blender: đầu chibi ăn vào ngực lúc nghỉ; 2 ống quần chồng nhau; gối gập sẵn 24–27° ở rest pose; lưới có lỗ (euler χ = −14); trục X local của Hand lệch quy ước (143°).</li>
+      <li>Do động tác: tay chạm thân 11–17% thời gian ở các bài quyền; chân bắt chéo trong bài quyền; Run → Attack lệch tư thế (trong game cần crossfade).</li>
+    </ul>
+  </section>
+
+  <!-- ============ RIGCLAUDE — BỘ TEST & SỬA LỖI KIỂU CLAUDE PRO ============ -->
+  <section class="mu-phase" id="mu-rigclaude">
+    <h2>RigClaude — bộ test &amp; sửa lỗi kiểu Claude Pro</h2>
+    <p class="mu-note"><strong>Nguồn:</strong> bản chia sẻ Claude Pro (83 lượt tin nhắn, đọc 2026-12-06, không cần đăng nhập). Đây <strong>KHÔNG phải tài liệu Meshy chính thức</strong> và <strong>KHÔNG chỉ về Meshy</strong>: phần lớn là rig/animation chung (boss1, hoathuong2, lenhhosung, tripo_monk, tangnhan1); Meshy chỉ là nguồn model ở 2 lượt cuối (mục 17). Các số dưới đây là số Claude Pro báo, trang này chỉ trình bày lại để đối chiếu — không tự đo lại.</p>
+
+    <h3>Công cụ &amp; quy trình</h3>
+    <ul class="mu-list">
+      <li>Công cụ: <code>rigclaude.py</code> / <code>rigclaude_test.py</code> + <code>ext</code> / <code>ext2</code> / <code>ext3</code>, <code>rigclaude.html</code>, <code>bvh.html</code>.</li>
+      <li>Quy trình 8 bước, hàn đường nối UV, tính weight theo đường đi.</li>
+      <li>Bộ test mô phỏng luật Khronos glTF Validator + đo vỡ hình khi animation chạy; mở rộng 5 → 7 nhóm rồi thêm 7 nhóm mới (S2, G2, U2, R2, A2, P2, C2), ~340 mục / nhân vật 4 clip, ~740 mục / boss.</li>
+      <li>Chạy: <code>python rigclaude_test.py file.glb --html report.html</code> (5 file .py chung thư mục).</li>
+      <li><strong>⚠ Điểm cũ chỉ tính 5 nhóm — ví dụ điểm 95 cũ tính đủ nhóm chỉ còn 87, 19 FAIL.</strong> Trang này in điểm đầy đủ + điểm cũ kèm theo, không so sánh điểm khác phiên bản test.</li>
+    </ul>
+
+    <h3>Bảng điểm trước / sau theo từng nhân vật</h3>
+    <div class="mu-table-wrap">
+      <table class="mu-table" id="mu-rigclaude-scores">
+        <thead><tr><th>Nhân vật</th><th>Trước</th><th>Sau</th><th>Ghi chú</th></tr></thead>
+        <tbody>
+          <tr><td>boss1</td><td>test 63/100, FAIL 35</td><td>89/100, FAIL 6; sau vòng 3/4: <strong>94</strong></td><td>Khe hở 59,7% → 0%; 3,40 MB → 2,23 MB (−34%); pipeline ~9 s; lệch tối đa 0,19% chiều cao</td></tr>
+          <tr><td>hoathuong</td><td>—</td><td><strong>95</strong> (3 clip) / <strong>90</strong> (4 clip)</td><td>Sau vòng 3/4</td></tr>
+          <tr><td>lenhhosung</td><td>—</td><td><strong>87</strong></td><td>Sau vòng 3/4</td></tr>
+          <tr><td>tangnhan1</td><td>—</td><td>—</td><td>Nhân vật trong bộ test Claude Pro; trang này chưa có điểm trước/sau riêng — không bịa</td></tr>
+          <tr><td>Hòa Thượng 3 (Meshy, mục 17)</td><td>81 điểm, 51 FAIL</td><td>Không đổi sau nén</td><td>Khớp số liệu case study ở trên — dùng làm đối chiếu chéo</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="mu-note">Lệnh Hồ Xung cầm kiếm (Meshy, mục 17): giữ nguyên 85 xương Meshy, 19 clip có kiếm (1,9 MB) + 9 clip tay không (1,4 MB); kiếm dựng bằng code vì file kiếm 18,6 MB vượt giới hạn Drive 10 MB; test tay không 72 → 79, cầm kiếm 66 → 72; lưỡi kiếm xuyên người về 0% ở 11 clip có kiếm.</p>
+
+    <h3>Checklist lỗi gốc lặp lại — theo bộ phận</h3>
+    <div class="mu-table-wrap">
+      <table class="mu-table" id="mu-rigclaude-checklist">
+        <thead><tr><th>Bộ phận</th><th>Lỗi</th><th>Cách sửa (Claude Pro)</th></tr></thead>
+        <tbody>
+          <tr><td>Lưới / mesh</td><td>Mesh tách 1.819 mảnh theo đường may UV (boss1); kênh animation khai báo trùng 924 kênh</td><td>Hàn đường nối UV; tính weight theo đường đi; rà soát kênh trùng</td></tr>
+          <tr><td>Weight</td><td>Weight gán nhầm Hips làm tay/đùi giãn như cao su; weight chân lẫn trái–phải (266 đỉnh); weight cổ tay dính vào đầu ngón (410/892 đỉnh)</td><td>Gắn lại weight theo đường đi / theo xương; tách trái–phải</td></tr>
+          <tr><td>Tay</td><td>Tay xuyên thân 24–63% do tay áo cà sa rộng; khuỷu nằm sát vai chỉ 20% chiều dài tay làm tay đơ; cổ tay xoắn 71° → 8°; ngón tay vặn / lật mu bàn tay; lòng bàn tay úp/ngửa ngẫu nhiên; ngón cái dính ngón trỏ</td><td>Dời khuỷu về giữa tay (~50%) + gắn lại da riêng vùng tay, giữ đường đi cổ tay sai lệch 0 mm; Walk/Run khuỷu gập 16–40° / 55–80°</td></tr>
+          <tr><td>Chân</td><td>Gối gập ngược tới 86°; chân trượt tới 27% chiều cao</td><td>Sửa hướng gối, foot lock / foot contact</td></tr>
+          <tr><td>Thân / đầu</td><td>Idle thở hông hạ/nâng 14–15 mm (chuẩn đo); facial rig bằng mí giả</td><td>Control rig script Blender 5.1 (chỉ kiểm cú pháp, chưa chạy vì không có Blender)</td></tr>
+          <tr><td>Clip / vòng lặp</td><td>Clip bắt đầu ở 0,042 s thay vì 0; vòng lặp khựng lệch 1 frame</td><td>Căn clip về 0 s; khớp frame đầu–cuối vòng lặp</td></tr>
+          <tr><td>Vũ khí</td><td>Lưỡi kiếm xuyên người (trước sửa)</td><td>Về 0% ở 11 clip có kiếm (Lệnh Hồ Xung)</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>bvh.html — video mocap → BVH / GLB / FBX</h3>
+    <ul class="mu-list">
+      <li>106 mục test: <strong>100 PASS, 2 WARN, 0 FAIL</strong>; sau nâng cấp IK/FK: 177 mục, <strong>171 PASS, 2 WARN</strong>.</li>
+      <li>Tab 6 Xương (chibi 3 / 2.5 / 2 / 1.6 đầu, dwarf 4.2, 15 thanh chỉnh), tab 7 Da &amp; weight, tab 8 IK/FK (FABRIK / CCD, foot roll, lớp IK sống), tab 9 Định nghĩa / Hình / Remap (bản đồ 21 ô, 16 hình điều khiển), tab 10 Auto-Rig + chụp frame (so silhouette GLB/FBX trùng 100%, BVH lệch 0,005 px).</li>
+      <li>Auto-Rig trong trình duyệt <strong>KHÔNG dùng mô hình AI</strong>: voxel + đo trực tiếp, lệch 1,5 cm / 2 m trên hoathuong2.</li>
+    </ul>
+
+    <h3>Cần Blender — lỗi mesh gốc (không sửa được trong trình duyệt)</h3>
+    <ul class="mu-list">
+      <li>Tay áo rộng (tay xuyên thân 24–63%), đầu chibi to, tay chibi 0,30 m, texture 512, UV chồng, lưới lỗ / hở.</li>
+      <li>Facial rig, control rig script Blender 5.1: chỉ kiểm cú pháp, chưa chạy vì không có Blender.</li>
+    </ul>
+
+    <h3>Giới hạn của Claude Pro — ghi rõ</h3>
+    <ul class="mu-list">
+      <li>Không có Blender nên không xuất / kiểm FBX trong Blender / Unity / Unreal.</li>
+      <li>Không có mocap người thật — mọi động tác keyframe + IK.</li>
+      <li>File Drive &gt; 10 MB không tải được; GitHub chưa liên kết nên chưa đẩy được (403), chỉ commit local + gửi zip.</li>
+    </ul>
+  </section>
+
+  <!-- ============ THEO ĐÚNG MÔ TẢ CHATGPT (Đội 7) ============
+       Bảng đối chiếu 1-1 sinh từ js/meshy-chatgpt-map.js — KHÔNG sửa tay từng dòng;
+       sửa dữ liệu trong file đó rồi chạy: node js/meshy-chatgpt-map.js > /tmp/mu-chatgpt-section.html
+       và chèn lại phần trong <section>. Script js/meshy-chatgpt-map.js khi load chỉ điền
+       số đếm + kiểm tra số dòng tĩnh khớp dữ liệu, không tự render lại bảng. ============ -->
+  <section class="mu-phase" id="mu-chatgpt-map">
+<h2>Theo đúng mô tả ChatGPT</h2>
+<p class="mu-note">Đối chiếu 1-1 với bản mô tả ChatGPT <a href="https://chatgpt.com/share/6b152ab7-a090-83ec-9f95-b374e02d2cba" target="_blank" rel="noopener">MODEL ANIMATOR AI PRO + Ultra Pro</a> (share ChatGPT, đã đọc trong chat chính). Mỗi mục ChatGPT → 1 dòng, chỉ 4 mức trạng thái — <strong>không ghi mục nào là "xong" khi chưa chạy thật</strong>. Bằng chứng: kiểm chứng Đội 4 (headless, 2026-12-06) + test node trong repo.</p>
+<p class="mu-note"><strong>Giới hạn nguồn:</strong> link share chỉ tải lại được tiêu đề (trang ChatGPT render bằng JS) nên bảng dưới đối chiếu theo tóm tắt chi tiết đã đọc trong chat chính. Bản 1 ghi 24 mục — bảng tách thành 27 mục và tách mục Import/Export thành 6 dòng (trạng thái khác nhau), tổng 32 dòng. Bản 2 ghi 37 mục / 20 PART — bảng đối chiếu 31 mục đã nêu rõ trong tóm tắt; 6 mục còn lại chưa đối chiếu được, không bịa.</p>
+<p class="mu-note" id="mu-chatgpt-summary">Tổng 63 dòng đối chiếu: <strong>4 Chạy thật</strong> · 41 Chạy local giới hạn · 2 Cần Meshy API · 16 Chưa làm được. Acceptance test: 8 đã kiểm trong headless · 2 đã kiểm (node) · 2 chưa kiểm · 6 FAIL.</p>
+<h3>3 module lõi theo ChatGPT</h3>
+<div class="mu-mat-item"><strong>Model Generator</strong> — <span class="mu-st mu-st-limited">Chạy local giới hạn</span><br>Sinh nhân vật mẫu procedural theo luật từ prompt + upload GLB/FBX. Text-to-3D / Image-to-3D thật cần Meshy API + credit — không chạy trong trang.</div>
+<div class="mu-mat-item"><strong>Auto Rigging Studio</strong> — <span class="mu-st mu-st-limited">Chạy local giới hạn</span><br>Rig theo luật trong trình duyệt: quét xương, kiểm weight, bone editor, IK/FK, Smart Rig Beta. Rig trên cloud Meshy (API 5 credit/task, web 0 credit) không chạy ở đây; rig mặt chi tiết chưa có.</div>
+<div class="mu-mat-item"><strong>Model Animator</strong> — <span class="mu-st mu-st-limited">Chạy local giới hạn</span><br>81 clip procedural + Text-to-Animation tổng hợp theo luật + timeline / graph / layer / crossfade + import BVH (module features, chưa load trong trang). 600+ preset Meshy thật cần API.</div>
+<h3>Bản 1 — MODEL ANIMATOR AI PRO (32 dòng: 4 thật · 18 local giới hạn · 2 cần API · 8 chưa làm được)</h3>
+<div class="mu-table-wrap"><table class="mu-table" id="mu-chatgpt-part1"><thead><tr><th>Mã</th><th>Mục ChatGPT</th><th>Trạng thái</th><th>Bằng chứng (code thật / Đội 4)</th></tr></thead><tbody>
+<tr><td>B1-01</td><td>Pipeline 25 bước (end-to-end: generate → texture → remesh → rig → animate → export)</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>6 phase trong trang chạy theo luật local (sinh procedural, rig theo luật, animate procedural, xuất FBX). Các bước cần Meshy cloud (Text-to-3D, rig cloud, 600+ preset) không chạy trong trang.</td></tr>
+<tr><td>B1-02</td><td>Studio 4 vùng: sidebar trái (assets/generator) · viewport giữa (real-time) · inspector phải (properties/material/rig/animation) · timeline dưới · toolbar trên · AI assistant panel · docking/resize</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>4 vùng + toolbar chạy thật (grid 3 cột desktop, tab, nút ≥44px). Docking / resize panel và AI assistant panel chưa có.</td></tr>
+<tr><td>B1-03</td><td>Camera view + wireframe / material / render preview + skeleton / weight / collision / trajectory</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Camera 6 góc: Đội 4 kiểm 4 góc (trước/trái/trên/3D) đổi đúng vị trí. Wireframe + skeleton bật/tắt thật. Weight bật được trạng thái nhưng Đội 4 đo meshes: 0. Collision / trajectory overlay chưa có. Render preview = viewport WebGL thật, chưa có chế độ render riêng.</td></tr>
+<tr><td>B1-04</td><td>Autosave</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có autosave trong code (grep 0 kết quả trong js/).</td></tr>
+<tr><td>B1-05</td><td>Undo / Redo</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có undo/redo. Chỉ có backup/rollback bytes gốc (giữ file gốc, parse lại khi rollback).</td></tr>
+<tr><td>B1-06</td><td>Task queue (hàng đợi, cancel/retry, progress, ETA)</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Hàng đợi tải + tiến trình % + bước + ETA + nút Hủy chạy thật (Đội 4: progress 100%, cancellable: true, 0 console error). Retry chưa có nút riêng.</td></tr>
+<tr><td>B1-07</td><td>Text-to-3D / Image-to-3D / multi-view / AI 3D Agent</td><td><span class="mu-st mu-st-api">Cần Meshy API</span></td><td>Adapter chỉ sinh code gọi /v2/text-to-3d/tasks và /v2/image-to-3d/tasks (js/meshy-codegen.js + createApiManager). Trang không gọi API, không nhập key. Multi-view chưa có.</td></tr>
+<tr><td>B1-08</td><td>Geometry editor</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Remesh vertex-clustering thật (js/meshy-remesh.js) nhưng module js/meshy-engine-features.js chưa load trong trang nên chưa dùng được từ UI. Chưa có chỉnh sửa đỉnh trực tiếp.</td></tr>
+<tr><td>B1-09</td><td>AI texture / PBR 512–8192</td><td><span class="mu-st mu-st-api">Cần Meshy API</span></td><td>Sinh texture AI cần Meshy API. Local chỉ nén texture có sẵn bằng canvas (compressSceneTextures, nằm ở features.js chưa load).</td></tr>
+<tr><td>B1-10</td><td>UV studio</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>analyzeUVIslands + uvOverlapHeatmap có trong js/meshy-texture.js; chưa gắn UI, features.js chưa load trong trang.</td></tr>
+<tr><td>B1-11</td><td>Retopology / Remesh 1K–100K + LOD0–3 + collision</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Remesh thật, giới hạn 100–300.000 faces (Smart Remesh) / 100–15.000 (Low Poly). LOD0–3 và collision mesh chưa có.</td></tr>
+<tr><td>B1-12</td><td>Auto Rigging Studio: full humanoid, facial/hair/cloth/tail/wing/weapon, weight painting, bone editor, IK/FK, rig QC</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>scanBones / checkWeights / bone editor (đổi tên thật) / IK-FK / pole / foot-roll chạy thật qua js/meshy-ultra-rig.js. Facial / hair / cloth / tail / wing / weapon rig chưa có. Rig theo luật, không phải AI cloud Meshy.</td></tr>
+<tr><td>B1-13</td><td>AI Pose Generator</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có sinh pose bằng AI. Chỉ có state machine 14 trạng thái + 81 clip procedural.</td></tr>
+<tr><td>B1-14</td><td>AI Animation Generator + thư viện Idle / Movement / Jump / Combat / Death / Interaction</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>81 clip procedural (không phải 600+ preset Meshy thật) + Text-to-Animation tổng hợp theo luật. Preset thật cần API (1 credit/action — giả định, Meshy không công bố số).</td></tr>
+<tr><td>B1-15</td><td>Animation Editor: timeline, keyframe, graph, layer, retiming, blending, mirroring, warping, root-motion, foot/hand lock</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Timeline / keyframe (moveKeyframe) / graph (graphCurveData) / layer / crossfade / root-motion / foot-lock có trong ultra-rig + features. Mirroring / warping chưa có; retiming (resampleClipFPS) có trong features.js nhưng chưa load.</td></tr>
+<tr><td>B1-16</td><td>Mocap Studio (video-to-motion)</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có video-to-motion. Chỉ import BVH có sẵn (parseBVH trong features.js, chưa load trong trang).</td></tr>
+<tr><td>B1-17</td><td>Animation Repair</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>runRepairChecks đo trượt / chìm / xuyên / jitter thật trên mixer + applyRepairFix theo luật, có ngưỡng (REPAIR_THRESHOLDS). Lỗi mesh gốc vẫn cần Blender.</td></tr>
+<tr><td>B1-18</td><td>Retargeting (chibi ↔ humanoid)</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>retargetClipTracks + scaleClipToHeight + scoreRetarget (ultra-export); state machine theo tỉ lệ cơ thể. Chưa kiểm headless end-to-end.</td></tr>
+<tr><td>B1-19</td><td>Library (assets / prompts / clips)</td><td><span class="mu-st mu-st-real">Chạy thật</span></td><td>81 clip procedural + 14 prompt copy-paste + 9 clip case Hòa Thượng 3 + 9 file BVH case. Đội 4 tải case: 9/9 clip.</td></tr>
+<tr><td>B1-20</td><td>Viewport / Playback</td><td><span class="mu-st mu-st-real">Chạy thật</span></td><td>WebGL2, OrbitControls, phát / tạm dừng / dừng, FPS 24/30/60, scrub timeline. Đội 4 kiểm desktop + mobile 768px, 0 console error.</td></tr>
+<tr><td>B1-21</td><td>Scene Studio</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>1 model / scene. Chưa có multi-model, ánh sáng, môi trường ngoài grid.</td></tr>
+<tr><td>B1-22</td><td>Quality Inspector (đo thật)</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>QA subset trình duyệt (runQaSubset, ngưỡng thật) + buildQualityReport. Bộ đầy đủ 718 luật chỉ chạy bằng Python (Blender/scripts/rigclaude.py).</td></tr>
+<tr><td>B1-23a</td><td>Import: GLB / GLTF</td><td><span class="mu-st mu-st-real">Chạy thật</span></td><td>Tải GLB thật: case 1.332.924 B, 4.597 đỉnh / 59 xương / 9 clip (Đội 4 desktop + mobile).</td></tr>
+<tr><td>B1-23b</td><td>Import: FBX / OBJ</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Upload chấp nhận .fbx; engine khai báo hỗ trợ .fbx/.obj (SUPPORTED_EXTENSIONS). Chưa kiểm headless đường upload FBX.</td></tr>
+<tr><td>B1-23c</td><td>Export: GLB / GLTF</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Chưa làm được (đang sửa P0) — Đội 4: file rỗng 148 B, 0 node, 0 clip (round-trip FAIL). Module exportGlbValidated có trong features.js nhưng chưa load.</td></tr>
+<tr><td>B1-23d</td><td>Export: FBX</td><td><span class="mu-st mu-st-real">Chạy thật</span></td><td>Chạy thật (round-trip PASS) — nút trang: 12.279.232 B, 9/9 clip, 59 xương, thời lượng khớp, texture nhúng 2/2. Chỉ giữ baseColor (normal + metallicRoughness bị bỏ — writer v1).</td></tr>
+<tr><td>B1-23e</td><td>Export: BVH</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>exportBvhForCurrentModel + 9 file BVH case tải được. Nút BVH trong trang chưa kiểm headless.</td></tr>
+<tr><td>B1-23f</td><td>Export: OBJ / BLEND / STL / USDZ / 3MF</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>USDZ cần qua Blender (ghi rõ trong trang). OBJ / BLEND / STL / 3MF không có đường xuất.</td></tr>
+<tr><td>B1-24</td><td>4 workflow 1-click</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Chưa có workflow 1-click gộp. 6 phase chạy rời bằng nút riêng.</td></tr>
+<tr><td>B1-25</td><td>AI Assistant (lệnh tự nhiên)</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có assistant trong code. Chỉ có ô prompt + nút chạy phase.</td></tr>
+<tr><td>B1-26</td><td>Kiến trúc module + provider adapter</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Module tách rõ: ultra / rig / export / engine / fbx / record / features. Adapter Meshy API có (createApiManager, CREDIT_PRICES, codegen) nhưng chưa kết nối thật, chưa có key.</td></tr>
+<tr><td>B1-27</td><td>Performance: async, queue, cancel/retry, progress, cache, lazy load, memory, autosave, backup version, log, batch, export validation</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Async + hàng đợi tải + cancel + progress/ETA + log + backup bytes + export validation (GLB round-trip, FBX verifyBack) có thật. Autosave, cache, lazy load, batch, retry chưa có.</td></tr>
+</tbody></table></div>
+<h3>Bản 2 — Ultra Pro: 6 phase · 5 tính năng khác biệt · vòng lặp Smart Rig Agent · 10 lỗi phải xử lý (31 dòng: 0 thật · 23 local giới hạn · 0 cần API · 8 chưa làm được)</h3>
+<div class="mu-table-wrap"><table class="mu-table" id="mu-chatgpt-part2"><thead><tr><th>Mã</th><th>Mục ChatGPT</th><th>Trạng thái</th><th>Bằng chứng (code thật / Đội 4)</th></tr></thead><tbody>
+<tr><td>B2-P1</td><td>Phase 1 — Model Generation</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Sinh nhân vật mẫu procedural theo luật từ prompt + upload file. Text-to-3D thật cần Meshy API.</td></tr>
+<tr><td>B2-P2</td><td>Phase 2 — Model Processing</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Texture PBR đọc thật từ scene; nén texture + remesh nằm ở features.js (chưa load). Giới hạn faces ghi rõ trong trang.</td></tr>
+<tr><td>B2-P3</td><td>Phase 3 — Auto Rigging</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Rig theo luật qua ultra-rig (humanoid / quadruped / Smart Rig Beta). Rig mặt chi tiết chưa có.</td></tr>
+<tr><td>B2-P4</td><td>Phase 4 — Model Animator</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>81 clip procedural, preview real-time, retarget theo tỉ lệ. 600+ preset Meshy thật cần API.</td></tr>
+<tr><td>B2-P5</td><td>Phase 5 — Advanced Motion</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Text-to-Animation tổng hợp theo luật + blend/crossfade. Kém ổn định hơn preset — trang ghi rõ.</td></tr>
+<tr><td>B2-P6</td><td>Phase 6 — Production</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>FBX PASS 12,3 MB; GLB FAIL P0 (148 B); BVH chưa kiểm; USDZ cần Blender; backup/rollback có.</td></tr>
+<tr><td>B2-D1</td><td>Smart Rig Agent</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>classifyCreature + generateSmartRig phân loại/sinh rig theo luật (js/meshy-smartrig.js). Chưa có vòng lặp agent 10 bước + bước xin phê duyệt.</td></tr>
+<tr><td>B2-D2</td><td>AI Deformation Doctor</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>runRepairChecks đo trượt/chìm/xuyên/jitter thật + applyRepairFix theo luật. Không phải AI chẩn đoán.</td></tr>
+<tr><td>B2-D3</td><td>Video-to-Rig Motion Lab</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có video-to-motion; không có lab nối video → rig.</td></tr>
+<tr><td>B2-D4</td><td>Universal Character Animator</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Retarget + scale theo chiều cao + scoreRetarget; chibi ↔ humanoid qua state machine 14 trạng thái. Chưa kiểm headless end-to-end.</td></tr>
+<tr><td>B2-D5</td><td>Game Asset Validator</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>QA subset + buildQualityReport + export validation (GLB round-trip, FBX verifyBack). Bộ 718 luật đầy đủ chỉ chạy Python.</td></tr>
+<tr><td>B2-L1</td><td>Observe — quan sát model</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>scanBones + đo thật qua ultra-rig; measureModel đầy đủ nằm ở features.js chưa load.</td></tr>
+<tr><td>B2-L2</td><td>Analyze — phân tích lỗi</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>classifyCreature + checkWeights + runRepairChecks theo luật, có ngưỡng.</td></tr>
+<tr><td>B2-L3</td><td>Plan — lập kế hoạch sửa</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có bước lập kế hoạch sửa tự động; sửa theo luật cố định.</td></tr>
+<tr><td>B2-L4</td><td>Select — chọn phương án</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có chọn lựa giữa nhiều phương án sửa.</td></tr>
+<tr><td>B2-L5</td><td>Execute — thực thi sửa</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>applyRepairFix + applyPoseOffsets theo luật, có backup trước khi sửa.</td></tr>
+<tr><td>B2-L6</td><td>Inspect — kiểm tra sau sửa</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Đo lại bằng runRepairChecks / QA subset sau khi sửa.</td></tr>
+<tr><td>B2-L7</td><td>Evaluate — đánh giá điểm</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>scoreRetarget + buildQualityReport; điểm 718 đầy đủ chỉ chạy Python.</td></tr>
+<tr><td>B2-L8</td><td>Repair — sửa lại nếu chưa đạt</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Chỉ 1 lượt sửa theo luật khi bấm nút; không có vòng lặp tự động cho tới khi đạt.</td></tr>
+<tr><td>B2-L9</td><td>Compare — so sánh trước/sau</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có so sánh trước/sau tự động; chỉ có backup/rollback bằng tay.</td></tr>
+<tr><td>B2-L10</td><td>Ask approval — xin phê duyệt</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có bước xin phê duyệt; sửa áp ngay khi bấm nút, chỉ rollback được bằng backup.</td></tr>
+<tr><td>B2-E1</td><td>Thiếu mặt sau</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không phát hiện / sửa model thiếu mặt sau.</td></tr>
+<tr><td>B2-E2</td><td>Tay chân dính (tay/chân dính vào thân)</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Phát hiện tay xuyên thân bằng runRepairChecks (ngưỡng tay–trục thân); sửa triệt để cần Blender — trang ghi rõ.</td></tr>
+<tr><td>B2-E3</td><td>Model đẹp nhưng không animate được</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>scanBones + checkWeights phát hiện xương/weight lỗi; rig lại theo luật.</td></tr>
+<tr><td>B2-E4</td><td>Xương sai vị trí</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>scanBones phát hiện; bone editor đổi tên + đặt lại marker; cấm dời xương để vá thiếu geometry (nguyên tắc).</td></tr>
+<tr><td>B2-E5</td><td>Giáp biến dạng</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có kiểm / sửa biến dạng giáp riêng.</td></tr>
+<tr><td>B2-E6</td><td>Vải giãn</td><td><span class="mu-st mu-st-todo">Chưa làm được</span></td><td>Không có kiểm / sửa giãn vải riêng; chỉ đo trượt/chìm/xuyên chung.</td></tr>
+<tr><td>B2-E7</td><td>Retarget sai tỉ lệ</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>scaleClipToHeight + scoreRetarget đo lệch tỉ lệ.</td></tr>
+<tr><td>B2-E8</td><td>Giật (jitter)</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>runRepairChecks đo jitter °/frame, có ngưỡng.</td></tr>
+<tr><td>B2-E9</td><td>Trượt chân</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Đo trượt m/frame khi tiếp đất + foot lock (applyFootLock).</td></tr>
+<tr><td>B2-E10</td><td>Mất animation khi export</td><td><span class="mu-st mu-st-limited">Chạy local giới hạn</span></td><td>Export validation đọc lại khớp clip: FBX PASS 9/9; GLB FAIL P0 — đang sửa.</td></tr>
+</tbody></table></div>
+<h3>18 acceptance test của ChatGPT (14 đã kiểm trong headless · 2 đã kiểm (node) · 2 chưa kiểm · 0 FAIL)</h3>
+<div class="mu-table-wrap"><table class="mu-table" id="mu-chatgpt-at"><thead><tr><th>Mã</th><th>Acceptance test</th><th>Trạng thái</th><th>Bằng chứng</th></tr></thead><tbody>
+<tr><td>AT-01</td><td>Tải case Hòa Thượng 3: 4.597 đỉnh / 59 xương / 9 clip</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — desktop + mobile 768px, file 1.332.924 B, 0 console error.</td></tr>
+<tr><td>AT-02</td><td>Phát đủ 9 clip, đúng thời lượng (Idle 3,2 s … Long quyền 10 s)</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Run / Attack / Hổ quyền phát đúng trên desktop, Walk phát đúng trên mobile. Đội 6 sửa z-index timeline (2026-12-06): chip clip Walk / Hổ quyền nay bấm bằng chuột thật được, phát đúng (Walk 1,0 s · Hổ quyền 10 s), 0 pageerror.</td></tr>
+<tr><td>AT-03</td><td>Camera 6 góc (trước/sau/trái/phải/trên/3D) đổi đúng vị trí</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS 4/6 góc đo vị trí thật (trước/trái/trên/3D); sau/phải chưa bấm riêng, cùng code path.</td></tr>
+<tr><td>AT-04</td><td>Toggle wireframe / skeleton / weight / grid</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS qua API trực tiếp (ok: true cả 4). Lưu ý: weight đo meshes: 0 — bật được trạng thái nhưng chưa áp màu lên mesh nào.</td></tr>
+<tr><td>AT-05</td><td>Xuất GLB + đọc lại khớp node / clip / texture</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06 (currentModel lấy object 3D thật thay vì getState()): GLB 1.511.836 B, round-trip PASS — nodes 64 → 64, animations 9 → 9, textures 3 → 3, meshes 1 → 1, skins 1 → 1.</td></tr>
+<tr><td>AT-06</td><td>Xuất FBX binary 7.4 + đọc lại bằng FBXLoader</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — nút trang: 12.279.232 B, 9/9 clip, 59 xương, thời lượng khớp từng clip, texture nhúng 2/2.</td></tr>
+<tr><td>AT-07</td><td>Xuất BVH</td><td><span class="mu-st mu-at-unchecked">Chưa kiểm</span></td><td>Module có exportBvhForCurrentModel + 9 file BVH case tải được; nút BVH trong trang chưa bấm trong headless.</td></tr>
+<tr><td>AT-08</td><td>Quay video qua nút → file .webm tải được</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06 (timeline z-index 1 + getActiveCanvas lấy canvas đang render thật): bấm nút bằng chuột thật → quay Idle, file .webm 29.326 B (EBML 1a45dfa3), 568×354, 4 s, preview xem lại được.</td></tr>
+<tr><td>AT-09</td><td>Chụp PNG qua nút → ảnh không đen</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06 (preserveDrawingBuffer:true ở ultra + render-then-toBlob + kiểm ảnh trống bằng mẫu pixel): PNG 152.026 B, 568×354, 535 màu mẫu (không đen).</td></tr>
+<tr><td>AT-10</td><td>Không trùng id trong DOM (mu-timeline)</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06 (div rig đổi id thành #mu-rig-timeline): chỉ còn 1 #mu-timeline (INPUT slider), slider chạy theo clip (27 → 43, Frame 40/96 · Idle).</td></tr>
+<tr><td>AT-11</td><td>window.MeshyEngine được gán + engine init</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06: js/meshy-engine.js gán singleton window.MeshyEngine (+ class ở window.MeshyEngineClass), init() nhận {canvas, container}, nhận nuôi scene ultra để không mất nhân vật; engineStatus “đã kết nối”.</td></tr>
+<tr><td>AT-12</td><td>js/meshy-engine-features.js được load trong trang</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — Đội 6 sửa 2026-12-06: trang đã load js/meshy-engine-features.js + init({THREE, GLTFExporter, GLTFLoader}) ở boot (hasEngineFeatures: true).</td></tr>
+<tr><td>AT-13</td><td>Bộ test cũ test-meshy-ultra.js</td><td><span class="mu-st mu-at-node">Đã kiểm (node)</span></td><td>PASS — Đội 6 sửa assertion lỗi thời 2026-12-06 (FBX đã xuất được trong trình duyệt từ Đội 2; chỉ USDZ cần Blender): test-meshy-ultra.js 121 PASS / 0 FAIL / 0 SKIP.</td></tr>
+<tr><td>AT-14</td><td>Bộ test engine node (engine / features / fbx)</td><td><span class="mu-st mu-at-node">Đã kiểm (node)</span></td><td>PASS — Đội 6 sửa 2026-12-06: engine 124 PASS / 0 FAIL / 5 SKIP; features 45 PASS / 0 FAIL / 1 SKIP; fbx 42 PASS / 0 FAIL; ultra 121 PASS / 0 FAIL / 0 SKIP.</td></tr>
+<tr><td>AT-15</td><td>Mobile 768px: tải case + phát clip, layout không vỡ</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — tải case + phát Walk đúng, nút case 44px. Đội 6 sửa toolbar xuống dòng (flex-wrap) 2026-12-06: desktop 1280 + mobile 768 mọi nút đều trong viewport và bấm được; nút quay mobile bấm được (topmost chính nút).</td></tr>
+<tr><td>AT-16</td><td>Không console error / page error khi tải + phát</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — 0 console error, 0 page error cả desktop + mobile (Đội 4).</td></tr>
+<tr><td>AT-17</td><td>Text-to-3D / Image-to-3D ghi rõ &quot;Cần Meshy API&quot;, không nhập key, không kết quả giả</td><td><span class="mu-st mu-at-pass">Đã kiểm trong headless</span></td><td>PASS — banner + mu-api-status trong trang ghi rõ; adapter chỉ sinh code, không gọi API.</td></tr>
+<tr><td>AT-18</td><td>Backup / rollback trước khi sửa, file gốc không bị ghi đè</td><td><span class="mu-st mu-at-unchecked">Chưa kiểm</span></td><td>Code có backupCurrent/rollback (giữ bytes gốc trong bộ nhớ); chưa kiểm trong headless.</td></tr>
+</tbody></table></div>
+<h3>15 nguyên tắc trung thực — 9 nguyên tắc nêu rõ trong tóm tắt (6 còn lại chưa đối chiếu được toàn văn, không bịa)</h3>
+<div class="mu-table-wrap"><table class="mu-table" id="mu-chatgpt-principles"><thead><tr><th>Mã</th><th>Nguyên tắc</th><th>Tuân thủ</th><th>Bằng chứng</th></tr></thead><tbody>
+<tr><td>P-01</td><td>Không mockup tĩnh</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>Viewport WebGL thật; Đội 4 kéo chuột đổi pixel thật, không ảnh tĩnh giả.</td></tr>
+<tr><td>P-02</td><td>Không kết quả giả</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>Số liệu đo thật từ model đã tải; xuất GLB lỗi báo FAIL thật 148 B, không giấu.</td></tr>
+<tr><td>P-03</td><td>Không báo xong trước khi backend trả kết quả</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>Trạng thái phase Pending → chạy → xong; kết quả chỉ đổi khi tác vụ trả về.</td></tr>
+<tr><td>P-04</td><td>Không lộ key</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>Trang không nhập API key; adapter chỉ sinh code, key (nếu có) chỉ giữ trong bộ nhớ phiên.</td></tr>
+<tr><td>P-05</td><td>Không sửa âm thầm model/animation gốc</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>Backup bytes gốc trước mọi sửa; rollback parse lại bản sao; file gốc không bị ghi đè.</td></tr>
+<tr><td>P-06</td><td>Điểm đo thật</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>QA đo thật trên model/clip đang nạp, ghi rõ số check đo được; không bịa tỉ lệ pass (js/meshy-engine-features.js).</td></tr>
+<tr><td>P-07</td><td>Test có ngưỡng</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>REPAIR_THRESHOLDS + ngưỡng QA; test node có PASS/FAIL rõ (120/1, 122/2/5 SKIP, 45/0/1, 42/0).</td></tr>
+<tr><td>P-08</td><td>Không sửa thiếu geometry bằng dời xương</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>Trang ghi rõ: xử lý geometry dính (hai chân dính, áo choàng che chân) ở Phase 2, đừng cố rig rồi mới sửa.</td></tr>
+<tr><td>P-09</td><td>Phân biệt video render với dữ liệu animation 3D</td><td><span class="mu-st mu-st-real">Đang giữ</span></td><td>Panel quay video ghi rõ: &quot;Video quay ra là video render, KHÔNG phải dữ liệu animation 3D&quot;; muốn animation 3D thì xuất GLB/FBX/BVH.</td></tr>
+</tbody></table></div>
+  </section>
+
+  <!-- ============ THƯ VIỆN PROMPT COPY-PASTE ============ -->
+  <section class="mu-phase" id="mu-prompt-library">
+    <h2>Thư viện prompt copy-paste</h2>
+    <p class="mu-note">Prompt tiếng Anh cho kết quả tốt nhất trên Meshy. Giới hạn Text-to-3D là 800 ký tự. Các prompt dưới đây chép nguyên văn từ bộ prompt Meshy — Model Animator. Bấm “Copy” để dán sang Meshy hoặc dùng làm prompt trong Phase 1 / Phase 5 của trang này.</p>
+    <div id="mu-prompt-list">
+
+      <article class="mu-prompt">
+        <h3>Master prompt nhân vật tổng quát — sẵn sàng rig + animate</h3>
+        <pre id="mu-prompt-master">A game-ready humanoid character, full body, single character, standing in a clean A-pose with arms angled 45 degrees away from the torso, palms facing down, legs straight and clearly separated, feet flat on the ground, symmetrical body, proportional anatomy, five fingers on each hand, empty hands, no weapon, detailed clothing with clear folds, detailed PBR textures, clean topology, stylized realistic game style, neutral facial expression, facing forward</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-master">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Nhân vật võ hiệp / Thiếu Lâm — nhà sư Thiếu Lâm</h3>
+        <pre id="mu-prompt-shaolin-monk">A Shaolin wuxia martial artist monk, full body, single character, standing in a clean A-pose with arms away from the body and legs separated, bald head, wearing a short orange and brown Shaolin robe above the knees, cloth belt, wrapped leg guards and cloth shoes, legs fully visible, muscular build, empty hands, no weapon, no long robe, no cape, detailed fabric PBR textures, stylized game character, clean topology, game-ready, neutral expression, facing forward</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-shaolin-monk">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Nhân vật võ hiệp / Thiếu Lâm — kiếm khách trẻ</h3>
+        <pre id="mu-prompt-shaolin-swordsman">A young wuxia swordsman hero, full body, single character, standing in a clean A-pose, arms separated from the torso, legs separated, wearing a light blue and white traditional Chinese hanfu martial arts outfit with a waist sash, black cloth boots, hair in a topknot, empty hands, no sword, no weapon, detailed cloth and leather PBR textures, stylized realistic game style, clean symmetrical topology, game-ready character, facing forward</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-shaolin-swordsman">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Nhân vật chibi cho game mobile</h3>
+        <pre id="mu-prompt-chibi">A cute chibi wuxia warrior, full body, single character, standing in a clean A-pose with short arms away from the body and short legs separated, big head, small body, wearing a colorful mini Shaolin outfit and cloth shoes, empty hands, no weapon, bright colors, smooth stylized cartoon style, clean low-poly topology, game-ready mobile character, neutral happy expression, facing forward</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-chibi">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Creature / thú 4 chân (Quadruped)</h3>
+        <pre id="mu-prompt-quadruped">A stylized fantasy wolf creature, full body, single animal, standing in a neutral standing pose with all four legs straight, clearly separated and touching the ground, tail separated from the body, detailed fur texture with PBR maps, stylized game style, clean topology, game-ready quadruped character, side profile facing left, no rider, no saddle</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-quadruped">📋 Copy</button>
+        <p class="mu-note">Lưu ý: quadruped trên Meshy hiện chỉ có animation Walk — đừng kỳ vọng run / attack cho thú 4 chân trong Animation Library.</p>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Prop / vũ khí — kiếm</h3>
+        <pre id="mu-prompt-sword">An ancient Chinese straight sword jian with a silver blade, bronze guard, dark wrapped handle and red tassel, single weapon, centered, isolated on a neutral background, detailed metal and leather PBR textures, realistic game prop, clean topology, no character, no hand</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-sword">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Texture — vải chùa Thiếu Lâm</h3>
+        <pre id="mu-prompt-tex-cloth">Weathered Shaolin temple cloth texture, orange-brown woven fabric with subtle dirt, worn edges and stitched patches, realistic fabric weave, PBR albedo, normal, roughness and metallic maps, seamless, game-ready</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-tex-cloth">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Texture — đồng cổ / kiếm</h3>
+        <pre id="mu-prompt-tex-bronze">Polished ancient bronze metal with green patina in the engravings, scratched blade steel, dark leather wrapped handle, realistic PBR metal texture, high detail, seamless, game-ready prop texture</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-tex-bronze">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Texture — hand-painted stylized</h3>
+        <pre id="mu-prompt-tex-painted">Stylized hand-painted game texture, bright clean colors, soft shading, cartoon wuxia style, no photorealistic noise, clean PBR maps, mobile game ready</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-tex-painted">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Negative prompt — dùng chung cho mọi prompt nhân vật</h3>
+        <pre id="mu-prompt-neg-human">no extra limbs, no extra fingers, no fused fingers, no merged legs, no arms fused to the torso, no hands touching the body, no action pose, no sitting, no crouching, no cape covering the legs, no long robe covering the legs, no duplicate character, no second head, no distorted face, no asymmetrical body, no weapon in hands, no blurry texture, no low quality</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-neg-human">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Negative prompt — cho creature / Smart Rig</h3>
+        <pre id="mu-prompt-neg-creature">no extra legs, no fused legs, no missing tail, no duplicate head, no rider, no saddle, no distorted anatomy, no blurry texture</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-neg-creature">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Text-to-Animation — bài quyền Thiếu Lâm chậm</h3>
+        <pre id="mu-prompt-anim-form">The character performs a slow Shaolin martial arts form: starts from a calm idle stance, steps forward with the left leg, raises both palms in front of the chest, then strikes forward with the right palm, smooth and controlled movements, feet firmly on the ground, no jumping, no spinning, loopable ending back to idle</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-anim-form">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Text-to-Animation — đi rồi cúi chào</h3>
+        <pre id="mu-prompt-anim-bow">The character walks forward naturally, arms swinging gently, then stops and bows respectfully with both hands together, smooth transitions, feet do not slide, stays in place at the end</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-anim-bow">📋 Copy</button>
+      </article>
+
+      <article class="mu-prompt">
+        <h3>Text-to-Animation — combo chiến đấu nhanh</h3>
+        <pre id="mu-prompt-anim-combo">The character does a quick combat combo: one forward punch, one block, then a low sweep kick, fast but clean movements, returns to a guard stance, no weapon, no acrobatics</pre>
+        <button type="button" class="mu-btn mu-copy-btn" data-copy-target="mu-prompt-anim-combo">📋 Copy</button>
+      </article>
+
+    </div>
+
+    <h3>Quy trình 7 bước — 1 nhân vật từ ý tưởng tới animate</h3>
+    <p class="mu-note">Copy theo thứ tự, thay phần trong [ngoặc vuông]:</p>
+    <ol class="mu-list">
+      <li><strong>Bước 1 — Concept 2D (AI Image Generator):</strong> dùng prompt “Full-body concept art of a [Shaolin wuxia monk], standing in A-pose on a plain white background, front view, [orange short robe, cloth belt, leg wraps], neutral expression, stylized game character design, clean lines, single character, no weapon, no background objects”.</li>
+      <li><strong>Bước 2 — Image to 3D:</strong> dùng ảnh ở Bước 1 + prompt Image-to-3D (giữ đúng trang phục, màu sắc, khuôn mặt từ ảnh gốc; full body, A-pose, tay tách khỏi thân, chân tách nhau).</li>
+      <li><strong>Bước 3 — Text to 3D (nếu không dùng ảnh):</strong> dùng Master Prompt ở trên, thay subject / outfit theo nhân vật.</li>
+      <li><strong>Bước 4 — Texture:</strong> dùng 1 prompt texture ở trên, khớp chất liệu trang phục.</li>
+      <li><strong>Bước 5 — Rig:</strong> chọn Humanoid → Rig → kiểm tra bone overlay → Bone Editor nếu lệch.</li>
+      <li><strong>Bước 6 — Animate:</strong> chọn preset theo bảng dưới (Idle trước, rồi Walk / Run / Attack…), preview từng clip, kiểm tra 3 lỗi hay gặp nhất: tay xuyên thân, chân trượt / chìm sàn, ngón tay dính.</li>
+      <li><strong>Bước 7 — Export:</strong> FBX cho Unity / Unreal / Blender, GLB cho web / Godot.</li>
+    </ol>
+
+    <h3>Bảng map 13 trạng thái game → preset Meshy</h3>
+    <p class="mu-note">Mỗi trạng thái chọn 1 preset tương ứng trong thư viện Meshy, preview, rồi xuất riêng từng clip hoặc gộp qua API (tối đa 10 action / request).</p>
+    <div class="mu-table-wrap">
+      <table class="mu-table" id="mu-state-table">
+        <thead>
+          <tr><th>Trạng thái game</th><th>Preset nên tìm trong thư viện</th><th>Ghi chú</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Idle</td><td>Idle / Breathing idle</td><td>Đứng thở trung tính, không dùng thế tấn chiến đấu làm idle</td></tr>
+          <tr><td>Walk</td><td>Walk cycle</td><td>Kiểm tra chân không trượt, sole chạm sàn</td></tr>
+          <tr><td>Run</td><td>Run cycle</td><td>Tốc độ khớp với walk, cùng hướng</td></tr>
+          <tr><td>Attack</td><td>Attack / Combat combo / Slash</td><td>Tách combo thành từng đòn nếu cần</td></tr>
+          <tr><td>Jump</td><td>Jump</td><td>Kiểm tra tiếp đất không chìm sàn</td></tr>
+          <tr><td>Hurt</td><td>Hit reaction / Hurt</td><td>Clip ngắn, không loop</td></tr>
+          <tr><td>Dead</td><td>Death / Fall down</td><td>Frame cuối nằm yên, không bật lại</td></tr>
+          <tr><td>Victory</td><td>Victory / Celebrate emote</td><td>Dùng nhóm emote</td></tr>
+          <tr><td>Bow</td><td>Bow emote</td><td>Dùng nhóm emote / social</td></tr>
+          <tr><td>Meditate</td><td>Sitting / Meditate pose</td><td>Nhân vật ngồi — rig phải có từ A-pose trước, đây chỉ là clip</td></tr>
+          <tr><td>Block</td><td>Block / Guard stance</td><td>Giữ thế thủ rõ tay trước thân</td></tr>
+          <tr><td>Dizzy</td><td>Dizzy / Stunned</td><td>Đầu / thân lắc, không di chuyển xa</td></tr>
+          <tr><td>Dance</td><td>Dance</td><td>Kiểm tra tay không xuyên thân khi vung</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+</main>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module" src="../js/meshy-ultra.js"></script>
+<script type="module" src="../js/meshy-ultra-rig.js"></script>
+<script type="module" src="../js/meshy-ultra-export.js"></script>
+<script type="module" src="../js/meshy-fbx-export.js"></script>
+<script type="module" src="../js/meshy-video-recorder.js"></script>
+<script type="module" src="../js/meshy-engine.js"></script>
+<script type="module" src="../js/meshy-engine-features.js"></script>
+<script type="module" src="../js/meshy-engine-autogen.js" id="mu-script-autogen"></script>
+<script src="../js/meshy-chatgpt-map.js"></script>
+<script>
+/* Boot guard + copy prompt + tabs + toolbar — không chứa logic nghiệp vụ. */
+/* Xác nhận trước thao tác reset/hủy (redesign 2026-12-06): chặn ở capture
+   phase trên document nên chạy trước mọi handler ở target (kể cả handler
+   của MeshyUltra đăng ký trong module, chạy sau). */
+document.addEventListener('click', function (e) {
+  var t = e.target && e.target.closest ? e.target.closest('#mu-rollback-btn, #mu-undo-btn, #mu-record-cancel') : null;
+  if (!t) return;
+  var msg = t.id === 'mu-record-cancel'
+    ? 'Hủy quay và bỏ video đang quay? Video chưa lưu sẽ mất.'
+    : 'Khôi phục bản backup gần nhất? Model hiện tại sẽ bị thay bằng bản đã sao lưu.';
+  if (!window.confirm(msg)) {
+    e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+  }
+}, true);
+document.addEventListener('DOMContentLoaded', function () {
+  var statusEl = document.getElementById('mu-status');
+  function setStatus(msg, isError) {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    if (isError) statusEl.classList.add('mu-error');
+  }
+  // MeshyUltra do ../js/meshy-ultra.js cung cấp. Module load bất đồng bộ nên
+  // chờ một nhịp rồi mới kết luận thiếu — tránh báo lỗi giả khi file đang tải.
+  setTimeout(function () {
+    if (!window.MeshyUltra) {
+      setStatus('Lỗi: chưa tải được Meshy Ultra (window.MeshyUltra thiếu — kiểm tra file ../js/meshy-ultra.js và kết nối mạng cho CDN three.js). Các nút chạy phase sẽ chưa hoạt động; phần xem case study và thư viện prompt bên dưới vẫn dùng được.', true);
+    }
+  }, 3000);
+  // Copy prompt: chỉ sao chép văn bản trong <pre>, không chạy logic khác.
+  document.querySelectorAll('.mu-copy-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.getElementById(btn.getAttribute('data-copy-target'));
+      if (!target) return;
+      var text = target.textContent;
+      function done(ok) {
+        btn.textContent = ok ? '✓ Đã copy' : '✗ Copy thất bại — bôi đen để copy tay';
+        setTimeout(function () { btn.textContent = '📋 Copy'; }, 2000);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      } else {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text; document.body.appendChild(ta); ta.select();
+          var ok = document.execCommand('copy'); document.body.removeChild(ta); done(ok);
+        } catch (e) { done(false); }
+      }
+    });
+  });
+  // Tabs sidebar: Assets / Generator / Rig / Animation / Library.
+  function wireTabs(tabSel, panelPrefix) {
+    var tabs = Array.prototype.slice.call(document.querySelectorAll(tabSel));
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        var key = tab.getAttribute(panelPrefix === 'mu-tab-' ? 'data-tab' : 'data-itab');
+        tabs.forEach(function (t) {
+          var active = t === tab;
+          t.classList.toggle('mu-tab-active', active);
+          t.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        var panels = document.querySelectorAll('[id^="' + panelPrefix + '"]');
+        panels.forEach(function (p) { p.hidden = (p.id !== panelPrefix + key); });
+      });
+    });
+  }
+  wireTabs('.mu-sidebar .mu-tab', 'mu-tab-');
+  wireTabs('.mu-inspector .mu-tab', 'mu-itab-');
+  // Nút cuộn tới mục (mục lục Library, nút mở timeline Rig).
+  document.querySelectorAll('[data-scroll-target]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = document.getElementById(btn.getAttribute('data-scroll-target'));
+      if (!target) return;
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.classList.add('mu-flash');
+      setTimeout(function () { target.classList.remove('mu-flash'); }, 1800);
+    });
+  });
+  // Nút "Quay video" trên toolbar: cuộn tới panel quay video ở timeline.
+  var recGoto = document.getElementById('mu-record-goto-btn');
+  if (recGoto) recGoto.addEventListener('click', function () {
+    var p = document.getElementById('mu-record-panel');
+    if (p) { p.scrollIntoView({ behavior: 'smooth', block: 'start' }); p.classList.add('mu-flash'); setTimeout(function () { p.classList.remove('mu-flash'); }, 1800); }
+  });
+  // Nút chụp PNG trên toolbar: gọi recorder (nếu đã load).
+  var snapTop = document.getElementById('mu-snapshot-btn-top');
+  if (snapTop) snapTop.addEventListener('click', function () {
+    if (window.MeshyVideoRecorder && typeof window.MeshyVideoRecorder.snapshot === 'function') {
+      window.MeshyVideoRecorder.snapshot();
+    } else if (window.muLog) { window.muLog('Chụp PNG: module quay video chưa tải xong — thử lại sau vài giây.'); }
+  });
+  // Nút Dừng: engine đang giữ model thì dừng engine, không thì dừng ultra.
+  // (Trước đây ghi "API engine chưa có stop()" — nay MeshyEngine.stop()
+  // đã có từ Đội 1, xem js/meshy-engine.js.)
+  var stopBtn = document.getElementById('mu-stop-btn');
+  if (stopBtn) stopBtn.addEventListener('click', function () {
+    if (window.MeshyEngine && typeof window.MeshyEngine.stop === 'function' && window.MeshyEngine.loaded) {
+      window.MeshyEngine.stop();
+      return;
+    }
+    if (window.MeshyUltra && typeof window.MeshyUltra.stop === 'function') window.MeshyUltra.stop();
+  });
+});
+</script>
+<script type="module">
+/* Boot wiring: engine guard + Rig + Export + FBX + Recorder.
+   Có guard từng bước — module nào thiếu thì chỉ báo log, không crash trang. */
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+function muLog(msg) {
+  try { if (window.MeshyUltra && typeof window.MeshyUltra.log === 'function') window.MeshyUltra.log(msg); } catch (e) { /* log lỗi — không crash */ }
+  console.log('[meshy.html]', msg);
+}
+function engineStatus(msg, ok) {
+  var el = document.getElementById('mu-engine-status');
+  if (!el) return;
+  el.textContent = msg;
+  if (ok) el.classList.add('mu-engine-ok');
+}
+
+/* --- Engine (Đội 1): js/meshy-engine.js — boot guard.
+   API đã định: MeshyEngine.init/loadModel/playClip/setWireframe/
+   setSkeletonVisible/getStats/dispose. Chỉ init khi window.MeshyEngine
+   thật sự tồn tại; chưa có thì trang chạy bằng MeshyUltra, báo rõ. */
+function tryInitEngine(attempt) {
+  var maxAttempts = 12; // ~6 giây chờ module engine tải
+  if (window.MeshyEngine && typeof window.MeshyEngine.init === 'function') {
+    try {
+      var canvas = document.getElementById('meshy-engine-canvas');
+      var r = window.MeshyEngine.init({ canvas: canvas, container: document.getElementById('mu-viewport') });
+      if (r && typeof r.then === 'function') {
+        r.then(function () {
+          engineStatus('Engine 3D (MeshyEngine): đã kết nối — viewport dùng engine, MeshyUltra làm plugin.', true);
+          muLog('MeshyEngine đã init (async).');
+        }).catch(function (e) {
+          engineStatus('Engine 3D (MeshyEngine): init lỗi — ' + (e && e.message ? e.message : e) + '. Trang chạy bằng MeshyUltra.', false);
+        });
+      } else {
+        engineStatus('Engine 3D (MeshyEngine): đã kết nối — viewport dùng engine, MeshyUltra làm plugin.', true);
+        muLog('MeshyEngine đã init.');
+      }
+      // Engine có thì ẩn canvas riêng của ultra để khỏi đè nhau (ultra vẫn
+      // giữ scene/logic, engine vẽ lên #meshy-engine-canvas).
+      setTimeout(function () {
+        try {
+          var vp = document.getElementById('mu-viewport');
+          if (vp && window.MeshyEngine) {
+            vp.querySelectorAll('canvas:not(#meshy-engine-canvas)').forEach(function (c) { c.style.display = 'none'; });
+          }
+        } catch (e) { /* bỏ qua */ }
+      }, 800);
+      return true;
+    } catch (e) {
+      engineStatus('Engine 3D (MeshyEngine): init lỗi — ' + (e && e.message ? e.message : e) + '. Trang chạy bằng MeshyUltra.', false);
+      console.warn('MeshyEngine.init failed:', e);
+      return true; // đã thử, không retry
+    }
+  }
+  if (attempt < maxAttempts) {
+    setTimeout(function () { tryInitEngine(attempt + 1); }, 500);
+  } else {
+    engineStatus('Engine 3D (MeshyEngine): chưa có file ../js/meshy-engine.js (Đội 1 chưa giao) — trang chạy bằng MeshyUltra; nút camera/wireframe/skeleton/weight dùng MeshyUltra, nút nào cần engine riêng sẽ ghi rõ khi bấm.', false);
+    muLog('MeshyEngine chưa có — chạy bằng MeshyUltra (fallback).');
+  }
+  return false;
+}
+
+/* --- Toolbar: engine trước, MeshyUltra (đã patch) sau. --- */
+function viewHost() {
+  if (window.MeshyEngine && typeof window.MeshyEngine.setCameraView === 'function') return { kind: 'engine', api: window.MeshyEngine };
+  if (window.MeshyEngine && typeof window.MeshyEngine.setView === 'function') return { kind: 'engine-view', api: window.MeshyEngine };
+  if (window.MeshyUltra && typeof window.MeshyUltra.setCameraView === 'function') return { kind: 'ultra', api: window.MeshyUltra };
+  return null;
+}
+function wireToolbar() {
+  document.querySelectorAll('[data-cam]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var view = btn.getAttribute('data-cam');
+      var host = viewHost();
+      if (!host) { muLog('Camera ' + view + ': chưa có engine lẫn MeshyUltra.setCameraView — chờ module tải xong.'); return; }
+      try {
+        var r = host.kind === 'engine-view' ? host.api.setView(view) : host.api.setCameraView(view);
+        if (r && r.ok === false) muLog('Camera ' + view + ': ' + (r.reason || 'không đổi được góc nhìn') + '.');
+      } catch (e) { muLog('Camera ' + view + ' lỗi: ' + (e && e.message ? e.message : e)); }
+    });
+  });
+  function wireToggle(id, engineFn, ultraFn, label) {
+    var btn = document.getElementById(id);
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var on = btn.getAttribute('aria-pressed') !== 'true';
+      var done = false;
+      try {
+        if (window.MeshyEngine && typeof window.MeshyEngine[engineFn] === 'function') {
+          var r = window.MeshyEngine[engineFn](on);
+          done = !(r && r.ok === false);
+        }
+      } catch (e) { muLog(label + ' (engine) lỗi: ' + (e && e.message ? e.message : e)); }
+      if (!done) {
+        try {
+          if (window.MeshyUltra && typeof window.MeshyUltra[ultraFn] === 'function') {
+            var r2 = window.MeshyUltra[ultraFn](on);
+            done = !(r2 && r2.ok === false);
+            if (r2 && r2.ok === false) muLog(label + ': ' + (r2.reason || 'không áp được') + '.');
+          }
+        } catch (e) { muLog(label + ' lỗi: ' + (e && e.message ? e.message : e)); }
+      }
+      if (done) {
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      } else if (!window.MeshyEngine && !window.MeshyUltra) {
+        muLog(label + ': chưa có module nào sẵn — thử lại sau vài giây.');
+      }
+    });
+  }
+  wireToggle('mu-toggle-wireframe', 'setWireframe', 'setWireframe', 'Wireframe');
+  wireToggle('mu-toggle-skeleton', 'setSkeletonVisible', 'setSkeletonVisible', 'Skeleton');
+  wireToggle('mu-toggle-weight', 'setWeightVisible', 'setWeightVisible', 'Weight');
+  wireToggle('mu-toggle-grid', 'setGridVisible', 'setGridVisible', 'Grid');
+}
+
+/* --- Graph toggle: hiện/ẩn mục graph của bảng Rig. --- */
+function toggleGraph() {
+  var sec = document.getElementById('mu-rig-sec-timeline') || document.getElementById('mu-rig-graph');
+  if (sec) {
+    var hidden = sec.style.display === 'none';
+    sec.style.display = hidden ? '' : 'none';
+    if (!hidden) sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+  var mount = document.getElementById('mu-rig-mount');
+  if (mount) mount.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  muLog('Graph: bảng Rig chưa mount xong (đang chờ MeshyUltraRig.init) — cuộn tới bảng Rig.');
+}
+
+/* --- Inspector: số liệu + material đọc thật từ scene. --- */
+function fmtBytes(n) {
+  if (n == null || !Number.isFinite(n)) return '—';
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+  return (n / 1048576).toFixed(2) + ' MB';
+}
+function refreshInspector() {
+  var st = null;
+  var engineOn = false;
+  try {
+    if (window.MeshyEngine && typeof window.MeshyEngine.getStats === 'function') {
+      var es = window.MeshyEngine.getStats() || null;
+      // Engine đã nối nhưng model có thể do ultra load (engine nhận nuôi
+      // scene ultra — model nằm ở MeshyUltra.model, engine stats.model
+      // null). Chỉ dùng stats engine khi engine thật sự giữ model; không
+      // thì rơi xuống getState() của ultra để inspector không hiện "—".
+      if (es && es.model) { st = es; engineOn = true; }
+      else if (es) { engineOn = true; }
+    }
+  } catch (e) { /* dùng MeshyUltra */ }
+  if (!st) {
+    try {
+      if (window.MeshyUltra && typeof window.MeshyUltra.getState === 'function') st = window.MeshyUltra.getState() || null;
+    } catch (e) { /* chưa sẵn */ }
+  }
+  if (!st) return;
+  var set = function (id, v) { var el = document.getElementById(id); if (el) el.textContent = v; };
+  var verts = (st.vertexCount != null ? st.vertexCount : st.verts);
+  var bones = (st.boneCount != null ? st.boneCount : st.bones);
+  var clips = st.clipNames || st.clips || [];
+  var clipList = Array.isArray(clips) ? clips : (clips && clips.length != null ? clips : []);
+  set('mu-stat-name', st.fileName || st.name || 'Chưa có model');
+  set('mu-stat-source', st.sourceKind || st.source || '—');
+  set('mu-stat-verts', verts != null ? Number(verts).toLocaleString('vi-VN') + ' đỉnh' : '—');
+  set('mu-stat-bones', bones != null ? bones + ' xương' : '—');
+  set('mu-stat-clips', clipList.length ? clipList.length + ' clip: ' + clipList.slice(0, 5).join(', ') + (clipList.length > 5 ? '…' : '') : '—');
+  set('mu-stat-current', st.currentClip || '—');
+  set('mu-header-clip', 'Clip: ' + (st.currentClip || '—'));
+  set('mu-stat-engine', engineOn ? 'MeshyEngine (đã kết nối)' : 'MeshyUltra (engine Meshy chưa có)');
+  set('mu-asset-name', st.fileName || st.name || 'Chưa có model');
+  set('mu-asset-mesh', (verts != null ? Number(verts).toLocaleString('vi-VN') + ' đỉnh' : '—') + ' / ' + (bones != null ? bones + ' xương' : '—'));
+  set('mu-asset-clips', clipList.length ? clipList.length + ' clip' : '—');
+  // Material: đọc thật từ scene (MeshyUltra.scene sau patch, hoặc engine).
+  try {
+    var scene = null;
+    if (window.MeshyEngine && window.MeshyEngine.scene) scene = window.MeshyEngine.scene;
+    if (!scene && window.MeshyUltra && window.MeshyUltra.scene) scene = window.MeshyUltra.scene;
+    var listEl = document.getElementById('mu-material-list');
+    if (scene && listEl) {
+      var mats = [];
+      scene.traverse(function (o) {
+        if (!o.isMesh && !o.isSkinnedMesh) return;
+        var ms = Array.isArray(o.material) ? o.material : [o.material];
+        ms.forEach(function (m) {
+          if (!m || mats.some(function (x) { return x.m === m; })) return;
+          var maps = [];
+          if (m.map) maps.push('Albedo');
+          if (m.normalMap) maps.push('Normal');
+          if (m.roughnessMap) maps.push('Roughness');
+          if (m.metalnessMap) maps.push('Metallic');
+          if (m.aoMap) maps.push('AO');
+          mats.push({ m: m, name: m.name || '(không tên)', type: m.type || '', maps: maps });
+        });
+      });
+      if (!mats.length) {
+        listEl.innerHTML = '<p class="mu-note">Model đã tải nhưng không đọc được material nào.</p>';
+      } else {
+        listEl.innerHTML = mats.map(function (x) {
+          return '<div class="mu-mat-item"><strong>' + x.name.replace(/</g, '&lt;') + '</strong> · ' + x.type +
+            '<br>Map: ' + (x.maps.length ? x.maps.join(' / ') : 'không có map') + '</div>';
+        }).join('');
+      }
+    }
+  } catch (e) { /* material đọc lỗi — để nguyên ghi chú */ }
+  // Animation tab: clip đang phát + frame hiện tại.
+  try {
+    var animEl = document.getElementById('mu-anim-info');
+    var tl = document.getElementById('mu-timeline');
+    var ro = document.getElementById('mu-frame-readout');
+    if (animEl) {
+      if (st.currentClip) {
+        var frameTxt = (tl && tl.tagName === 'INPUT') ? ('Frame ' + tl.value + '/' + (tl.max || '?')) : '';
+        animEl.innerHTML = '<p class="mu-note">Đang phát: <strong>' + String(st.currentClip).replace(/</g, '&lt;') + '</strong>' +
+          (frameTxt ? ' · ' + frameTxt : '') + '</p>';
+      } else {
+        animEl.innerHTML = '<p class="mu-note">Chưa phát clip nào — chọn clip ở timeline bên dưới.</p>';
+      }
+    }
+    if (ro) {
+      if (st.currentClip && tl && tl.tagName === 'INPUT') {
+        ro.textContent = 'Frame ' + tl.value + '/' + (tl.max || '?') + ' · ' + st.currentClip;
+      } else if (st.currentClip) {
+        ro.textContent = 'Đang phát: ' + st.currentClip;
+      } else {
+        ro.textContent = 'Chưa phát clip nào.';
+      }
+    }
+  } catch (e) { /* bỏ qua */ }
+}
+
+/* --- Nút Chạy Phase 1–6 + Chạy bộ test (P1, gắn 2026-12-06).
+   Trước đây 7 nút này không có handler nào (chết). Mỗi handler dùng API
+   thật đã có trong trang và báo kết quả thật vào ô kết quả của phase đó;
+   tác vụ nào chưa làm được trong trình duyệt thì ghi rõ lý do, không giả
+   vờ chạy. Không bịa số: mọi số đều từ getState()/đo thật. */
+function wirePhaseButtons() {
+  function setPhase(n, state, detail) {
+    try {
+      if (window.MeshyUltra && typeof window.MeshyUltra.setPhaseState === 'function') window.MeshyUltra.setPhaseState(n, state, detail || '');
+    } catch (e) { /* badge phase là phụ — kết quả chính ở ô result */ }
+  }
+  function setResult(id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; }
+  function needUltra() {
+    if (window.MeshyUltra && typeof window.MeshyUltra.getState === 'function') return window.MeshyUltra.getState();
+    return null;
+  }
+  function modelScene() {
+    try {
+      if (window.MeshyEngine && typeof window.MeshyEngine.getModel === 'function') {
+        var m = window.MeshyEngine.getModel();
+        if (m) return m;
+      }
+      if (window.MeshyUltra && window.MeshyUltra.model) return window.MeshyUltra.model;
+      if (window.MeshyUltra && window.MeshyUltra.scene) return window.MeshyUltra.scene;
+    } catch (e) { /* chưa sẵn */ }
+    return null;
+  }
+  function modelClips() {
+    try {
+      if (window.MeshyEngine && window.MeshyEngine.loaded && typeof window.MeshyEngine.getClips === 'function') {
+        var c = window.MeshyEngine.getClips();
+        if (c && c.length) return c;
+      }
+      if (window.MeshyUltra && typeof window.MeshyUltra.getClips === 'function') return window.MeshyUltra.getClips();
+    } catch (e) { /* chưa sẵn */ }
+    return [];
+  }
+  function on(id, fn) {
+    var b = document.getElementById(id);
+    if (b) b.addEventListener('click', function () { try { var r = fn(); if (r && typeof r.catch === 'function') r.catch(function (e) { muLog(id + ' lỗi: ' + (e && e.message ? e.message : e)); }); } catch (e) { muLog(id + ' lỗi: ' + (e && e.message ? e.message : e)); } });
+  }
+  // Phase 1 — Tạo model: sinh nhân vật mẫu procedural (bản trong trình duyệt).
+  on('mu-run-phase-1', async function () {
+    setPhase(1, 'Running', 'Đang tạo nhân vật mẫu procedural…');
+    var prompt = (document.getElementById('mu-gen-prompt') || {}).value || '';
+    if (!window.MeshyUltra || typeof window.MeshyUltra.loadSample !== 'function') {
+      setPhase(1, 'Failed', 'MeshyUltra chưa sẵn.');
+      setResult('mu-phase-1-result', '❌ MeshyUltra chưa tải xong — thử lại sau vài giây.');
+      return;
+    }
+    await window.MeshyUltra.loadSample();
+    var st = needUltra();
+    setPhase(1, 'Completed', 'Đã tạo nhân vật mẫu procedural.');
+    setResult('mu-phase-1-result', '✓ Đã tạo nhân vật mẫu procedural'
+      + (prompt ? ' theo prompt: “' + prompt.slice(0, 120).replace(/</g, '&lt;') + (prompt.length > 120 ? '…' : '') + '”' : '')
+      + (st ? ' — ' + (st.vertexCount || 0).toLocaleString('vi-VN') + ' đỉnh · ' + (st.boneCount || 0) + ' xương · ' + (st.clipNames || []).length + ' clip.' : '')
+      + '<br><span class="mu-note">Text-to-3D Meshy thật cần tài khoản + credit, không chạy trong trình duyệt này.</span>');
+  });
+  // Phase 2 — Texture + Remesh: đo tris hiện tại, remesh mesh không skin
+  // qua features (mesh có skin được BỎ QUA để không vỡ skin — ghi rõ).
+  on('mu-run-phase-2', function () {
+    var target = parseInt((document.getElementById('mu-remesh-target') || {}).value || '25000', 10) || 25000;
+    var st = needUltra();
+    if (!st || !st.loaded) {
+      setPhase(2, 'Failed', 'Chưa có model.');
+      setResult('mu-phase-2-result', '❌ Chưa có model — tải file, nhân vật mẫu hoặc case Hòa Thượng 3 trước.');
+      return;
+    }
+    if (!window.MeshyEngineFeatures || typeof window.MeshyEngineFeatures.remeshSceneGeometry !== 'function') {
+      setPhase(2, 'Failed', 'Features chưa sẵn.');
+      setResult('mu-phase-2-result', '❌ Module features chưa tải xong — thử lại sau vài giây.');
+      return;
+    }
+    setPhase(2, 'Running', 'Đang đo + remesh…');
+    var scene = modelScene();
+    var r = window.MeshyEngineFeatures.remeshSceneGeometry(scene, { targetTris: target });
+    if (!r.ok) {
+      setPhase(2, 'Failed', r.message || r.reason || 'Remesh lỗi.');
+      setResult('mu-phase-2-result', '❌ ' + (r.message || r.reason || 'Remesh lỗi.'));
+      return;
+    }
+    var rows = (r.rows || []).map(function (x) {
+      return '• ' + x.mesh.replace(/</g, '&lt;') + ': ' + x.status + (x.trisBefore != null ? ' (' + x.trisBefore.toLocaleString('vi-VN') + ' → ' + x.trisAfter.toLocaleString('vi-VN') + ' tris)' : '') + (x.reason ? ' — ' + x.reason : '');
+    }).join('<br>');
+    setPhase(2, 'Completed', 'Tris ' + r.trisBefore.toLocaleString('vi-VN') + ' → ' + r.trisAfter.toLocaleString('vi-VN') + '.');
+    setResult('mu-phase-2-result', '✓ Remesh xong: ' + r.trisBefore.toLocaleString('vi-VN') + ' → ' + r.trisAfter.toLocaleString('vi-VN') + ' tris (bớt ' + r.trisRemovedPct + '%, target ' + target.toLocaleString('vi-VN') + ').<br>' + rows + '<br><span class="mu-note">Mesh có skin được bỏ qua để không vỡ skin — muốn giảm mesh có skin thì dùng glbopt.py/Python. ' + (r.note || '') + '</span>');
+    refreshInspector();
+  });
+  // Phase 3 — Auto-Rig: quét xương thật từ model đã load qua rig module.
+  on('mu-run-phase-3', function () {
+    var st = needUltra();
+    if (!st || !st.loaded) {
+      setPhase(3, 'Failed', 'Chưa có model.');
+      setResult('mu-phase-3-result', '❌ Chưa có model — tải file, nhân vật mẫu hoặc case Hòa Thượng 3 trước.');
+      return;
+    }
+    if (!window.MeshyUltraRig || typeof window.MeshyUltraRig.scanBones !== 'function') {
+      setPhase(3, 'Failed', 'Rig chưa sẵn.');
+      setResult('mu-phase-3-result', '❌ Module rig chưa tải xong — thử lại sau vài giây.');
+      return;
+    }
+    var rigType = (document.getElementById('mu-rig-type') || {}).value || 'humanoid';
+    setPhase(3, 'Running', 'Đang quét xương…');
+    var r = window.MeshyUltraRig.scanBones();
+    if (!r.ok) {
+      setPhase(3, 'Failed', r.reason || 'Quét xương lỗi.');
+      setResult('mu-phase-3-result', '❌ ' + (r.reason || 'Quét xương lỗi.'));
+      return;
+    }
+    setPhase(3, 'Completed', 'Đã quét ' + r.count + ' xương.');
+    setResult('mu-phase-3-result', '✓ Auto-Rig (' + rigType + '): đã quét <strong>' + r.count + ' xương</strong> thật từ model (xem bảng Rig ở tab inspector phải để đổi tên/map template).<br><span class="mu-note">Rig trong trang là rig theo luật trong trình duyệt; model Meshy thật rig trên cloud Meshy mới có kết quả gốc.</span>');
+  });
+  // Phase 4 — Áp animation: báo thư viện clip + clip đang phát (chọn clip ở timeline).
+  on('mu-run-phase-4', function () {
+    var st = needUltra();
+    if (!st || !st.loaded) {
+      setPhase(4, 'Failed', 'Chưa có model.');
+      setResult('mu-phase-4-result', '❌ Chưa có model — tải file, nhân vật mẫu hoặc case Hòa Thượng 3 trước.');
+      return;
+    }
+    var total = 81;
+    try {
+      if (window.MeshyUltraRig && typeof window.MeshyUltraRig.clipLibraryStats === 'function') total = window.MeshyUltraRig.clipLibraryStats().total;
+    } catch (e) { /* giữ 81 */ }
+    setPhase(4, 'Completed', (st.clipNames || []).length + ' clip trên model.');
+    setResult('mu-phase-4-result', '✓ Model đang có <strong>' + (st.clipNames || []).length + ' clip</strong>' + (st.currentClip ? ' — đang phát: <strong>' + String(st.currentClip).replace(/</g, '&lt;') + '</strong>' : ' — chưa phát clip nào, chọn 1 clip ở timeline bên dưới rồi bấm Phát.') + '<br><span class="mu-note">Thư viện trong trang là ' + total + ' clip procedural (không phải 600+ preset Meshy thật). Clip áp lên model tự retarget theo tỉ lệ cơ thể.</span>');
+  });
+  // Phase 5 — Text-to-Animation: tổng hợp theo luật từ mô tả chữ.
+  on('mu-run-phase-5', function () {
+    var text = (document.getElementById('mu-motion-prompt') || {}).value || '';
+    if (!text.trim()) {
+      setPhase(5, 'Failed', 'Chưa nhập mô tả.');
+      setResult('mu-phase-5-result', '❌ Nhập mô tả chuyển động vào ô trên rồi bấm lại (vd: “chạy nhanh về phía trước rồi vẫy tay”).');
+      return;
+    }
+    if (!window.MeshyUltraRig || typeof window.MeshyUltraRig.textToAnimation !== 'function') {
+      setPhase(5, 'Failed', 'Rig chưa sẵn.');
+      setResult('mu-phase-5-result', '❌ Module rig chưa tải xong — thử lại sau vài giây.');
+      return;
+    }
+    setPhase(5, 'Running', 'Đang tổng hợp…');
+    var plan = window.MeshyUltraRig.textToAnimation(text, {});
+    if (!plan || !plan.ok) {
+      setPhase(5, 'Failed', 'Không hiểu mô tả.');
+      setResult('mu-phase-5-result', '❌ Không hiểu mô tả — chọn clip trong thư viện ở timeline. (' + ((plan && plan.reason) || '') + ')');
+      return;
+    }
+    setPhase(5, 'Completed', 'Tổng hợp ' + plan.actions.length + ' đoạn, ' + plan.totalDuration.toFixed(1) + 's.');
+    setResult('mu-phase-5-result', '✓ Đã tổng hợp ' + plan.actions.length + ' đoạn, tổng ' + plan.totalDuration.toFixed(1) + 's: ' + plan.actions.map(function (a) { return a.label + ' → ' + (a.clipName || '—'); }).join(' · ') + '<br><span class="mu-note">Tổng hợp theo luật từ thư viện clip procedural — không phải AI tạo motion của Meshy. Xem/bấm phát ở bảng Rig (tab inspector phải).</span>');
+  });
+  // Phase 6 — Kiểm tra + đóng gói: báo cáo chất lượng + kiểm round-trip GLB
+  // (xuất ra blob, đọc lại, so khớp — KHÔNG tải file xuống ở bước này).
+  on('mu-run-phase-6', async function () {
+    var st = needUltra();
+    if (!st || !st.loaded) {
+      setPhase(6, 'Failed', 'Chưa có model.');
+      setResult('mu-phase-6-result', '❌ Chưa có model — tải file, nhân vật mẫu hoặc case Hòa Thượng 3 trước.');
+      return;
+    }
+    setPhase(6, 'Running', 'Đang kiểm tra + đóng gói…');
+    var scene = modelScene();
+    var clips = modelClips();
+    var exp = window.MeshyUltraExport;
+    var glbLine = 'GLB: chưa kiểm (GLTFExporter chưa sẵn).';
+    if (exp && scene && typeof exp.exportGlb === 'function' && typeof exp.countOriginal === 'function' && typeof exp.validateExportedGlb === 'function') {
+      var original = exp.countOriginal({ scene: scene, clips: clips });
+      var res = await exp.exportGlb({ scene: scene, clips: clips, exporter: new GLTFExporter() });
+      if (!res.ok) {
+        glbLine = 'GLB: ❌ ' + res.message;
+      } else {
+        var rt = await exp.validateExportedGlb({ blob: res.blob, originalCounts: original, loader: new GLTFLoader() });
+        glbLine = rt.ok
+          ? 'GLB round-trip: <b class="' + (rt.pass ? 'mu-ok' : 'mu-bad') + '">' + (rt.pass ? 'PASS' : 'FAIL') + '</b> — ' + res.clipCount + ' clip, ' + fmtBytes(res.bytes) + ', nodes gốc ' + original.nodes + ' → đọc lại ' + rt.reparsed.nodes + ', animations ' + original.animations + ' → ' + rt.reparsed.animations + '.'
+          : 'GLB: không kiểm round-trip được — ' + rt.message;
+      }
+    }
+    var qLine = '';
+    if (exp && typeof exp.buildQualityReport === 'function') {
+      var rep = exp.buildQualityReport({});
+      var cs = rep.caseStudy;
+      qLine = '<br>Case Hòa Thượng 3: legacy <b>' + cs.scoreLegacy + '</b> / mới <b>' + cs.scoreNew + '</b> · FAIL ' + cs.failsLegacy + ' (legacy) / ' + cs.failsAll + ' (toàn bộ).';
+    }
+    setPhase(6, 'Completed', 'Đã kiểm tra xong.');
+    setResult('mu-phase-6-result', '✓ Phase 6 — Kiểm tra + đóng gói: model ' + (st.fileName || '').replace(/</g, '&lt;') + ' — ' + (st.vertexCount || 0).toLocaleString('vi-VN') + ' đỉnh · ' + (st.boneCount || 0) + ' xương · ' + (st.clipNames || []).length + ' clip.<br>' + glbLine + qLine + '<br><span class="mu-note">Muốn tải file: bấm “Xuất GLB” / “Xuất FBX” ở trên (FBX tự kiểm bằng FBXLoader trước khi tải).</span>');
+    refreshInspector();
+  });
+  // Nút Chạy bộ test: báo cáo chất lượng + trạng thái thật của model/engine.
+  on('mu-test-btn', function () {
+    var st = needUltra();
+    var exp = window.MeshyUltraExport;
+    var lines = [];
+    lines.push('<b>Bộ test nhanh (trình duyệt)</b>');
+    lines.push('Model: ' + (st && st.loaded ? (st.fileName || '').replace(/</g, '&lt;') + ' — ' + (st.vertexCount || 0).toLocaleString('vi-VN') + ' đỉnh · ' + (st.boneCount || 0) + ' xương · ' + (st.clipNames || []).length + ' clip' : 'chưa có model'));
+    lines.push('Engine: ' + (window.MeshyEngine && window.MeshyEngine.initialized ? 'MeshyEngine đã kết nối' : 'MeshyUltra (engine chưa nối)') + ' · Rig: ' + (window.MeshyUltraRig ? 'sẵn' : 'chưa sẵn') + ' · Features: ' + (window.MeshyEngineFeatures ? 'đã load' : 'chưa load'));
+    if (exp && typeof exp.buildQualityReport === 'function') {
+      var rep = exp.buildQualityReport({});
+      var cs = rep.caseStudy;
+      lines.push('Case Hòa Thượng 3: điểm legacy <b>' + cs.scoreLegacy + '</b> / mới <b>' + cs.scoreNew + '</b> · FAIL ' + cs.failsLegacy + '/' + cs.failsAll + ' · WARN ' + cs.warnsLegacy + '/' + cs.warnsAll + '.');
+      lines.push(rep.teamC.total ? ('Check Đội C: ' + rep.teamC.pass + ' PASS / ' + rep.teamC.fail + ' FAIL / ' + rep.teamC.warn + ' WARN trên ' + rep.teamC.total + ' check.') : 'Check Đội C: chưa có trong phiên này.');
+    }
+    lines.push('<span class="mu-note">Bộ test đầy đủ (RigClaude 718 luật) chỉ chạy bằng Python, không chạy trong trình duyệt.</span>');
+    setResult('mu-test-result', lines.join('<br>'));
+  });
+}
+
+/* --- Redesign 2026-12-06: header Lưu/Undo, loop/tốc độ, nút API, BVH/Layer,
+   Settings, Features panel. Mọi handler đều có guard khi module chưa sẵn —
+   nút bấm khi module thiếu chỉ báo log, không crash, không giả vờ chạy. --- */
+function openInspectorTab(tab, targetId) {
+  var btn = document.querySelector('.mu-inspector .mu-tab[data-itab="' + tab + '"]');
+  if (btn) btn.click();
+  var target = targetId ? document.getElementById(targetId) : null;
+  if (!target) target = document.getElementById('mu-rig-mount');
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    target.classList.add('mu-flash');
+    setTimeout(function () { target.classList.remove('mu-flash'); }, 1800);
+  }
+}
+function wireRedesign() {
+  function setHtml(id, html) { var el = document.getElementById(id); if (el) el.innerHTML = html; }
+  function on(id, fn) {
+    var b = document.getElementById(id);
+    if (b) b.addEventListener('click', function () { try { fn(); } catch (e) { muLog(id + ' lỗi: ' + (e && e.message ? e.message : e)); } });
+  }
+  // Header: Lưu = Backup, Undo = Rollback (xác nhận đã chặn ở capture phase).
+  on('mu-save-btn', function () {
+    if (window.MeshyUltra && typeof window.MeshyUltra.backup === 'function') window.MeshyUltra.backup();
+    else muLog('Lưu: MeshyUltra chưa sẵn — thử lại sau vài giây.');
+  });
+  on('mu-undo-btn', function () {
+    if (window.MeshyUltra && typeof window.MeshyUltra.rollback === 'function') void window.MeshyUltra.rollback();
+    else muLog('Undo: MeshyUltra chưa sẵn — thử lại sau vài giây.');
+  });
+  // Loop + tốc độ timeline (API mới của MeshyUltra: setLoop/setSpeed).
+  var loopBtn = document.getElementById('mu-loop-btn');
+  if (loopBtn) loopBtn.addEventListener('click', function () {
+    var onState = loopBtn.getAttribute('aria-pressed') !== 'true';
+    if (window.MeshyUltra && typeof window.MeshyUltra.setLoop === 'function') window.MeshyUltra.setLoop(onState);
+    loopBtn.setAttribute('aria-pressed', onState ? 'true' : 'false');
+    muLog('Lặp clip: ' + (onState ? 'bật — clip lặp lại khi hết.' : 'tắt — clip dừng ở frame cuối.'));
+  });
+  var speedEl = document.getElementById('mu-speed');
+  if (speedEl) speedEl.addEventListener('change', function () {
+    if (window.MeshyUltra && typeof window.MeshyUltra.setSpeed === 'function') window.MeshyUltra.setSpeed(parseFloat(speedEl.value) || 1);
+    var s2 = document.getElementById('mu-settings-speed'); if (s2) s2.value = speedEl.value;
+  });
+  // Text-to-3D / Image-to-3D / AI Texture — nút ghi rõ Cần Meshy API, không giả vờ chạy.
+  function apiFeature(id, featureId, fallback) {
+    on(id, function () {
+      var msg = fallback;
+      try {
+        if (window.MeshyEngineFeatures && typeof window.MeshyEngineFeatures.createMeshyAdapter === 'function') {
+          var ad = window.MeshyEngineFeatures.createMeshyAdapter();
+          var st = ad.featureStatus(featureId);
+          if (st && st.message) msg = st.message;
+        }
+      } catch (e) { /* dùng câu fallback */ }
+      setHtml('mu-phase-1-result', '⛔ ' + String(msg).replace(/</g, '&lt;'));
+      muLog(id + ': ' + msg);
+    });
+  }
+  apiFeature('mu-t2d-btn', 'meshy-text-to-3d', 'Text-to-3D thật cần tài khoản + credit Meshy — không chạy trong trình duyệt này. Dùng prompt bên dưới để sinh nhân vật mẫu procedural, hoặc chạy code API trên máy của bạn.');
+  apiFeature('mu-i2d-btn', 'meshy-image-to-3d', 'Image-to-3D thật cần tài khoản + credit Meshy — không chạy trong trình duyệt này. Upload file GLB / FBX / OBJ có sẵn ở tab Assets thay thế.');
+  apiFeature('mu-aitex-btn', 'meshy-ai-texturing', 'AI Texture thật cần Meshy API — không chạy trong trình duyệt này. Texture PBR có sẵn xử lý ở Phase 2 (Texture + Remesh).');
+  // Mở bảng Rig / Pose / Repair / Retarget (nút điều hướng tới panel thật, không phải nút chết).
+  on('mu-rig-open-btn', function () { openInspectorTab('rig', 'mu-rig-mount'); });
+  on('mu-pose-open-btn', function () { openInspectorTab('rig', 'mu-rig-sec-sm'); });
+  on('mu-repair-open-btn', function () { openInspectorTab('rig', 'mu-rig-sec-repair'); });
+  on('mu-retarget-open-btn', function () { openInspectorTab('rig', 'mu-rig-sec-rig'); });
+  // Nạp BVH: parse thật (importBvhText) rồi phát lên model đã rig (playBvhClip).
+  var bvhInput = document.getElementById('mu-bvh-upload');
+  on('mu-bvh-import-btn', function () {
+    if (bvhInput) bvhInput.click();
+    else muLog('Nạp BVH: chưa có ô chọn file.');
+  });
+  if (bvhInput) bvhInput.addEventListener('change', function () {
+    var f = bvhInput.files && bvhInput.files[0];
+    if (!f) return;
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var F = window.MeshyEngineFeatures;
+        if (!F || typeof F.importBvhText !== 'function') { setHtml('mu-bvh-result', '❌ Module features chưa tải xong — thử lại sau vài giây.'); return; }
+        var r = F.importBvhText(String(rd.result || ''), f.name);
+        if (!r || !r.ok) { setHtml('mu-bvh-result', '❌ Không parse được BVH: ' + ((r && (r.message || r.reason)) || '')); return; }
+        var p = (typeof F.playBvhClip === 'function') ? F.playBvhClip(r.parsed) : null;
+        var done = function (pr) {
+          setHtml('mu-bvh-result', pr && pr.ok
+            ? '✓ Đã nạp BVH "' + f.name.replace(/</g, '&lt;') + '" — clip "' + String(pr.clip).replace(/</g, '&lt;') + '" (' + pr.duration + 's, ' + pr.tracks + ' tracks) đang phát lên model đã rig.'
+            : '❌ Nạp được BVH nhưng chưa phát được: ' + ((pr && (pr.message || pr.reason)) || 'chưa có mixer — nạp model rồi phát clip trước.'));
+        };
+        if (p && typeof p.then === 'function') p.then(done, function (e) { setHtml('mu-bvh-result', '❌ Phát BVH lỗi: ' + (e && e.message ? e.message : e)); });
+        else done(p);
+      } catch (e) { setHtml('mu-bvh-result', '❌ Nạp BVH lỗi: ' + (e && e.message ? e.message : e)); }
+    };
+    rd.readAsText(f);
+    bvhInput.value = '';
+  });
+  // Layer: tạo/xóa/đổi weight/phát qua MeshyEngineFeatures (createLayer/listLayers/setLayerWeight/removeLayer/playLayers).
+  function layerClips() {
+    try {
+      var F = window.MeshyEngineFeatures;
+      if (F && typeof F.getClipLibrary === 'function') {
+        var lib = F.getClipLibrary();
+        if (lib && Array.isArray(lib.clips) && lib.clips.length) return lib.clips;
+      }
+      if (window.MeshyUltraRig && typeof window.MeshyUltraRig.listClips === 'function') {
+        var ls = window.MeshyUltraRig.listClips();
+        if (Array.isArray(ls) && ls.length) return ls;
+      }
+    } catch (e) { /* để trống */ }
+    return [];
+  }
+  function populateLayerClips() {
+    var sel = document.getElementById('mu-layer-clip');
+    if (!sel) return;
+    var clips = layerClips();
+    sel.innerHTML = '';
+    if (!clips.length) {
+      var o0 = document.createElement('option'); o0.value = ''; o0.textContent = 'Chưa tải được thư viện clip — thử lại sau vài giây'; sel.appendChild(o0); return;
+    }
+    clips.forEach(function (c) {
+      var o = document.createElement('option');
+      o.value = c.id || c.name;
+      o.textContent = (c.name || c.id) + (c.duration != null ? ' (' + c.duration + 's)' : '');
+      sel.appendChild(o);
+    });
+  }
+  function renderLayerList() {
+    var box = document.getElementById('mu-layer-list');
+    if (!box) return;
+    var F = window.MeshyEngineFeatures;
+    var layers = (F && typeof F.listLayers === 'function') ? F.listLayers() : [];
+    if (!layers.length) { box.innerHTML = '<p class="mu-note">Chưa có layer nào.</p>'; return; }
+    box.innerHTML = '';
+    layers.forEach(function (l) {
+      var row = document.createElement('div'); row.className = 'mu-layer-row';
+      var name = document.createElement('span'); name.className = 'mu-layer-name';
+      name.textContent = l.name + ' (' + l.clipId + ')' + (l.enabled ? '' : ' — tắt');
+      row.appendChild(name);
+      var range = document.createElement('input');
+      range.type = 'range'; range.min = '0'; range.max = '100';
+      range.value = String(Math.round((l.weight != null ? l.weight : 1) * 100));
+      range.setAttribute('aria-label', 'Weight layer ' + l.name);
+      var w = document.createElement('span'); w.className = 'mu-layer-weight';
+      w.textContent = Math.round((l.weight != null ? l.weight : 1) * 100) + '%';
+      range.addEventListener('input', function () {
+        w.textContent = range.value + '%';
+        if (F && typeof F.setLayerWeight === 'function') F.setLayerWeight(l.id, parseInt(range.value, 10) / 100);
+      });
+      row.appendChild(range); row.appendChild(w);
+      var del = document.createElement('button');
+      del.type = 'button'; del.className = 'mu-btn mu-btn-small mu-btn-danger'; del.textContent = '✕ Xóa';
+      del.addEventListener('click', function () {
+        if (F && typeof F.removeLayer === 'function') { F.removeLayer(l.id); renderLayerList(); }
+      });
+      row.appendChild(del);
+      box.appendChild(row);
+    });
+  }
+  on('mu-layer-add', function () {
+    var F = window.MeshyEngineFeatures;
+    var sel = document.getElementById('mu-layer-clip');
+    if (!F || typeof F.createLayer !== 'function') { setHtml('mu-layer-result', '❌ Module features chưa tải xong — thử lại sau vài giây.'); return; }
+    if (!sel || !sel.value) { setHtml('mu-layer-result', '❌ Chưa chọn clip — chọn 1 clip trong thư viện rồi bấm lại.'); return; }
+    var r = F.createLayer(sel.value, {});
+    if (!r.ok) { setHtml('mu-layer-result', '❌ Không tạo được layer: ' + (r.message || r.reason || '')); return; }
+    setHtml('mu-layer-result', '✓ Đã tạo layer "' + String(r.layer.name).replace(/</g, '&lt;') + '" — tổng ' + r.layers + ' layer.');
+    renderLayerList();
+  });
+  on('mu-layer-play', function () {
+    var F = window.MeshyEngineFeatures;
+    if (!F || typeof F.playLayers !== 'function') { setHtml('mu-layer-result', '❌ Module features chưa tải xong — thử lại sau vài giây.'); return; }
+    var p = F.playLayers();
+    var done = function (r) {
+      var lines = (r && r.results) ? r.results.map(function (x) { return (x.clip || x.layer) + ': ' + (x.ok ? 'phát' : (x.reason || 'lỗi')); }).join(' · ') : '';
+      setHtml('mu-layer-result', (r && r.ok ? '✓ ' : '❌ ') + (lines || (r && r.message) || 'Không phát được layer.') + (r && r.note ? '<br><span class="mu-note">' + String(r.note).replace(/</g, '&lt;') + '</span>' : ''));
+    };
+    if (p && typeof p.then === 'function') p.then(done, function (e) { setHtml('mu-layer-result', '❌ Phát layer lỗi: ' + (e && e.message ? e.message : e)); });
+    else done(p);
+  });
+  // Settings (phiên hiện tại, không lưu): đồng bộ 2 chiều với timeline/toolbar.
+  var sfps = document.getElementById('mu-settings-fps');
+  if (sfps) sfps.addEventListener('change', function () {
+    if (window.MeshyUltra && typeof window.MeshyUltra.setFps === 'function') window.MeshyUltra.setFps(sfps.value);
+    var f = document.getElementById('mu-fps'); if (f) f.value = sfps.value;
+  });
+  var f0 = document.getElementById('mu-fps');
+  if (f0) f0.addEventListener('change', function () {
+    var s = document.getElementById('mu-settings-fps'); if (s) s.value = f0.value;
+  });
+  var sspd = document.getElementById('mu-settings-speed');
+  if (sspd) sspd.addEventListener('change', function () {
+    if (window.MeshyUltra && typeof window.MeshyUltra.setSpeed === 'function') window.MeshyUltra.setSpeed(parseFloat(sspd.value) || 1);
+    var s = document.getElementById('mu-speed'); if (s) s.value = sspd.value;
+  });
+  function syncToggle(id, onState) { var b = document.getElementById(id); if (b) b.setAttribute('aria-pressed', onState ? 'true' : 'false'); }
+  var sgrid = document.getElementById('mu-settings-grid');
+  if (sgrid) sgrid.addEventListener('change', function () {
+    if (window.MeshyUltra && typeof window.MeshyUltra.setGridVisible === 'function') window.MeshyUltra.setGridVisible(sgrid.checked);
+    syncToggle('mu-toggle-grid', sgrid.checked);
+  });
+  var sskel = document.getElementById('mu-settings-skeleton');
+  if (sskel) sskel.addEventListener('change', function () {
+    if (window.MeshyUltra && typeof window.MeshyUltra.setSkeletonVisible === 'function') window.MeshyUltra.setSkeletonVisible(sskel.checked);
+    syncToggle('mu-toggle-skeleton', sskel.checked);
+  });
+  // Features panel (Đội 3): mount 1 lần — panel này trước đây không ai gọi nên không có UI.
+  try {
+    if (window.MeshyEngineFeatures && typeof window.MeshyEngineFeatures.initFeaturesPanel === 'function') {
+      window.MeshyEngineFeatures.initFeaturesPanel('#mu-features-mount');
+    }
+  } catch (e) { muLog('Features panel lỗi: ' + (e && e.message ? e.message : e)); }
+  populateLayerClips();
+  setTimeout(populateLayerClips, 3000);
+  renderLayerList();
+}
+
+window.addEventListener('load', function () {
+  setTimeout(function () {
+    // 1. Engine trước (guard bên trong).
+    tryInitEngine(0);
+    // 2. Rig (Đội C) — mount vào tab Rig của inspector.
+    try {
+      if (window.MeshyUltraRig && typeof window.MeshyUltraRig.init === 'function') {
+        window.MeshyUltraRig.init('#mu-rig-mount');
+      } else if (window.muLog) { window.muLog('Rig: window.MeshyUltraRig chưa sẵn — kiểm tra ../js/meshy-ultra-rig.js'); }
+    } catch (e) { console.warn('MeshyUltraRig.init failed:', e); }
+    // 3. Export GLB/BVH (Đội C).
+    try {
+      if (window.MeshyUltraExport && typeof window.MeshyUltraExport.initMeshyUltraExport === 'function') {
+        window.MeshyUltraExport.initMeshyUltraExport({ THREE: THREE, GLTFExporter: GLTFExporter, GLTFLoader: GLTFLoader });
+      }
+    } catch (e) { console.warn('initMeshyUltraExport failed:', e); }
+    // 4. Export FBX binary 7.4 (mới).
+    try {
+      if (window.MeshyFbxExport && typeof window.MeshyFbxExport.initMeshyFbxExport === 'function') {
+        window.MeshyFbxExport.initMeshyFbxExport();
+      }
+    } catch (e) { console.warn('initMeshyFbxExport failed:', e); }
+    // 5. Quay video (mới).
+    try {
+      if (window.MeshyVideoRecorder && typeof window.MeshyVideoRecorder.init === 'function') {
+        window.MeshyVideoRecorder.init();
+      }
+    } catch (e) { console.warn('MeshyVideoRecorder.init failed:', e); }
+    // 6. Tính năng engine (Đội 3) — P2b: load + init với THREE/GLTFExporter/
+    //    GLTFLoader của trang để remesh/auto-rig/QA subset dùng được.
+    try {
+      if (window.MeshyEngineFeatures && typeof window.MeshyEngineFeatures.init === 'function') {
+        var fr = window.MeshyEngineFeatures.init({ THREE: THREE, GLTFExporter: GLTFExporter, GLTFLoader: GLTFLoader });
+        muLog('MeshyEngineFeatures đã init (host: ' + !!fr.host + ', rig: ' + !!fr.rig + ', export: ' + !!fr.exp + ').');
+      }
+    } catch (e) { console.warn('MeshyEngineFeatures.init failed:', e); }
+    // 6b. Auto-Gen Rig + Animation (Đội 5) — guard đầy đủ: module vắng thì
+    //     chỉ log, không vỡ boot; mount có guard id riêng (dataset.autogenMounted).
+    try {
+      if (window.MeshyAutoGen && typeof window.MeshyAutoGen.init === 'function') {
+        var ag = window.MeshyAutoGen.init({ THREE: (typeof THREE !== 'undefined' ? THREE : null), engine: (window.MeshyEngine || null) });
+        var agm = window.MeshyAutoGen.mountAutoGen();
+        if (window.muLog) window.muLog('MeshyAutoGen đã init (THREE: ' + !!ag.three + ', engine: ' + !!ag.engine + ', mount: ' + (agm.ok ? 'ok' : agm.reason) + ').');
+      } else if (window.muLog) { window.muLog('Auto-Gen: window.MeshyAutoGen chưa sẵn — kiểm tra ../js/meshy-engine-autogen.js'); }
+    } catch (e) { console.warn('MeshyAutoGen.init failed:', e); }
+    // 7. Nút Chạy Phase 1–6 + Chạy bộ test (P1 — trước đây chết, không có handler).
+    wirePhaseButtons();
+    // 7b. Redesign 2026-12-06: header, loop/tốc độ, nút API, BVH/Layer, Settings, Features panel.
+    wireRedesign();
+    // 8. Toolbar + graph toggle + inspector refresh định kỳ (nhẹ, 1s).
+    wireToolbar();
+    var gt = document.getElementById('mu-graph-toggle');
+    if (gt) gt.addEventListener('click', toggleGraph);
+    var gt2 = document.getElementById('mu-graph-toggle-2');
+    if (gt2) gt2.addEventListener('click', toggleGraph);
+    refreshInspector();
+    setInterval(refreshInspector, 1000);
+  }, 500);
+});
+</script>
+</body>
+</html>

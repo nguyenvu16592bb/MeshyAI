@@ -1,0 +1,1106 @@
+// meshy-ultra.js — Đội B: JS lõi viewport + tải model cho trang Meshy mới.
+// ES module. Trang tools/meshy.html (Đội A) load file này ĐẦU TIÊN và phải có
+// importmap three@0.160.0 ("three" + "three/addons/") trước khi load module.
+// Tái dùng logic đã có: viewport/lights/grid/frameCamera theo
+// js/meshy-pipeline.js (§viewport, ~dòng 128-175); load GLB/FBX + decoder
+// meshopt/Draco theo js/import.js (loadCharacterFile); progress + ETA đo thật
+// theo js/meshy-progress.js (estimateETA — chỉ hiện ETA khi đo được tốc độ);
+// mô hình task queued/processing/succeeded/failed + poll theo
+// js/meshy-cloud.js (createTaskQueue). Không copy nguyên file nào.
+//
+// Mọi lỗi hiển thị bằng tiếng Việt trong #mu-status + #mu-log, không alert.
+// Mọi nút bấm khi chưa có model chỉ báo "chưa có model", không throw.
+// File gốc không bao giờ bị ghi đè: backup() chỉ giữ bản sao bytes trong bộ
+// nhớ; rollback() parse lại bản sao đó.
+
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'; // redesign 2026-12-06: nạp .obj thật (chỉ geometry, không MTL)
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+// ---------------------------------------------------------------- hằng số
+export const CASE_URL = '../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb';
+export const CASE_SIZE_BYTES = 1332924; // kích thước thật trên đĩa (đo 2026-12-06)
+export const CASE_BONES = 59; // xương Mixamo (57 + 2 ShoulderHelper), đo từ GLB
+// Thời lượng đo thật từ GLB (accessor max của sampler đầu mỗi clip).
+// Dùng để đối chiếu với clip.duration sau khi loader parse — lệch thì báo log.
+export const CASE_CLIPS_EXPECTED = [
+  { name: 'Idle', duration: 3.2 },
+  { name: 'Walk', duration: 1.0 },
+  { name: 'Run', duration: 0.667 },
+  { name: 'Attack', duration: 1.9 },
+  { name: 'ThieuLam_HoQuyen_Ho', duration: 10 },
+  { name: 'ThieuLam_HacQuyen_Hac', duration: 10 },
+  { name: 'ThieuLam_BaoQuyen_Bao', duration: 10 },
+  { name: 'ThieuLam_XaQuyen_Ran', duration: 10 },
+  { name: 'ThieuLam_LongQuyen_Rong', duration: 10 },
+];
+export const CASE_CLIP_NOTE =
+  'Clip là keyframe + IK tự sinh, KHÔNG phải mocap (không thu từ võ sư).';
+export const SAMPLE_NOTE = 'Nhân vật mẫu procedural (khối/capsule tự sinh), không phải file thật.';
+export const PHASES = ['Pending', 'Queued', 'Processing', 'Completed', 'Failed', 'Cancelled'];
+const PHASE_VI = {
+  Pending: 'Chờ',
+  Queued: 'Đã xếp hàng',
+  Processing: 'Đang xử lý',
+  Completed: 'Hoàn thành',
+  Failed: 'Thất bại',
+  Cancelled: 'Đã hủy',
+};
+const FPS_OPTIONS = [24, 30, 60];
+
+// ---------------------------------------------------------------- DOM helper
+const $ = (id) => document.getElementById(id);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const clamp01 = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
+const fmtBytes = (n) => {
+  if (n == null || !Number.isFinite(n)) return '?';
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1048576).toFixed(2)} MB`;
+};
+const fmtTime = (d = new Date()) => d.toLocaleTimeString('vi-VN', { hour12: false });
+const fmtDur = (s) => `${Number(s).toFixed(s < 10 ? 1 : 0)}s`;
+
+// ---------------------------------------------------------------- state
+const S = {
+  ready: false,
+  status: 'Pending', // Pending | Queued | Processing | Completed | Failed | Cancelled
+  loaded: false,
+  fileName: null,
+  sourceKind: null, // 'file' | 'sample' | 'case'
+  bytes: null, // ArrayBuffer gốc (file/case) — để backup/rollback, không ghi đè file gốc
+  clips: [], // THREE.AnimationClip[]
+  currentClip: null,
+  fps: 30,
+  playing: false,
+  loop: true, // lặp clip (nút 🔁 ở timeline)
+  speed: 1, // tốc độ phát — mixer.timeScale (nút tốc độ ở timeline)
+  loadToken: 0, // tăng mỗi lần load — kết quả load cũ bị bỏ qua
+  cancelRequested: false,
+  backupData: null, // { bytes, fileName, sourceKind, clipNames, at }
+  progress: null, // { startedAt, done, total, label }
+};
+
+let renderer = null;
+let scene = null;
+let camera = null;
+let controls = null;
+let clock = null;
+let charGroup = null;
+let mixer = null;
+let currentAction = null;
+let progressTimer = null;
+// View helpers (Đội 2): grid/skeleton/weight cho toolbar studio.
+let gridHelper = null;
+let skeletonHelper = null;
+const weightBackup = new Map(); // SkinnedMesh -> material gốc (cho setWeightVisible)
+const logLines = [];
+
+// ---------------------------------------------------------------- log/status
+function log(msg) {
+  const line = `[${fmtTime()}] ${msg}`;
+  logLines.push(line);
+  const el = $('mu-log');
+  if (el) {
+    el.textContent = logLines.slice(-200).join('\n');
+    el.scrollTop = el.scrollHeight;
+  }
+}
+function setPhase(phase, detail = '') {
+  if (!PHASES.includes(phase)) phase = 'Pending';
+  S.status = phase;
+  const label = detail ? `${PHASE_VI[phase]} — ${detail}` : PHASE_VI[phase];
+  const statusEl = $('mu-status');
+  if (statusEl) statusEl.textContent = label;
+  // Đội B chỉ sở hữu Phase 1 (Model Generation / upload) — chỉ cập nhật span
+  // data-phase="1", KHÔNG động vào data-phase (số phase của Đội A) và không
+  // đổi trạng thái các phase 2–6 của đội khác. setPhaseState(n, ...) cho đội khác.
+  setPhaseState(1, phase, detail);
+}
+// Cập nhật trạng thái hiển thị của 1 phase (n = 1..6, theo data-phase của Đội A).
+// Lưu trạng thái vào dataset.state để không ghi đè data-phase (số phase).
+function setPhaseState(n, phase, detail = '') {
+  if (!PHASES.includes(phase)) phase = 'Pending';
+  const label = detail ? `${PHASE_VI[phase]} — ${detail}` : PHASE_VI[phase];
+  const el = document.querySelector(`.mu-phase-state[data-phase="${n}"]`);
+  if (el) {
+    el.textContent = label;
+    el.dataset.state = phase;
+  }
+}
+function setStatus(msg) {
+  const el = $('mu-status');
+  if (el) el.textContent = msg;
+}
+function fail(msg, err) {
+  setPhase('Failed', msg);
+  log(`Lỗi: ${msg}${err ? ` (${err.message || err})` : ''}`);
+  if (err) console.error('[MeshyUltra]', msg, err);
+  hideProgress();
+}
+
+// ---------------------------------------------------------------- progress
+// % + bước + ETA ước tính từ tốc độ đo thật (theo meshy-progress.js:
+// estimateETA chỉ trả số khi đã đo được tốc độ, chưa đo được thì không hiện).
+function progressStart(label, total) {
+  progressStopTimer();
+  S.progress = { startedAt: Date.now(), done: 0, total: total || 0, label };
+  S.cancelRequested = false;
+  const bar = $('mu-progress');
+  if (bar) bar.style.display = '';
+  const cancelBtn = $('mu-progress-cancel');
+  if (cancelBtn) cancelBtn.disabled = false;
+  paintProgress();
+  progressTimer = setInterval(paintProgress, 250);
+}
+function progressSet(done, total, label) {
+  if (!S.progress) return;
+  if (total != null) S.progress.total = total;
+  S.progress.done = done;
+  if (label != null) S.progress.label = label;
+  paintProgress();
+}
+function progressETA() {
+  const p = S.progress;
+  if (!p || !p.total || p.done <= 0) return '';
+  const elapsedSec = (Date.now() - p.startedAt) / 1000;
+  if (elapsedSec <= 0) return '';
+  const rate = p.done / elapsedSec; // đơn vị/giây
+  if (!rate || !Number.isFinite(rate)) return '';
+  const remain = (p.total - p.done) / rate;
+  if (!Number.isFinite(remain) || remain <= 0) return 'sắp xong';
+  if (remain < 60) return `còn ~${Math.ceil(remain)} giây`;
+  return `còn ~${Math.floor(remain / 60)} phút ${Math.round(remain % 60)} giây`;
+}
+function paintProgress() {
+  const p = S.progress;
+  if (!p) return;
+  const pct = p.total > 0 ? clamp01(p.done / p.total) * 100 : 0;
+  const pctEl = $('mu-progress-pct');
+  if (pctEl) pctEl.textContent = `${pct.toFixed(0)}%`;
+  const labelEl = $('mu-progress-label');
+  if (labelEl) {
+    const elapsed = ((Date.now() - p.startedAt) / 1000).toFixed(1);
+    const eta = progressETA();
+    labelEl.textContent = `${pct.toFixed(0)}% — ${p.label} · đã chạy ${elapsed} giây${eta ? ` · ${eta}` : ' · chưa đo được thời gian còn lại'}`;
+  }
+  const fillEl = $('mu-progress-fill');
+  if (fillEl) fillEl.style.width = `${pct}%`;
+  // Thanh tiến độ của Đội A: #mu-progress-bar là fill (width % + aria-valuenow).
+  const barA = $('mu-progress-bar');
+  if (barA) {
+    barA.style.width = `${pct}%`;
+    barA.setAttribute('aria-valuenow', String(Math.round(pct)));
+  }
+  const timeEl = $('mu-progress-time');
+  if (timeEl) {
+    const elapsed = ((Date.now() - p.startedAt) / 1000).toFixed(1);
+    const eta = progressETA();
+    timeEl.textContent = `đã chạy ${elapsed} giây${eta ? ` · ${eta}` : ' · chưa đo được thời gian còn lại'}`;
+  }
+}
+function progressStopTimer() {
+  if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+}
+function hideProgress() {
+  progressStopTimer();
+  S.progress = null;
+  const bar = $('mu-progress');
+  if (bar) {
+    // Ẩn sau 4 giây để người dùng kịp đọc "100% — xong", theo meshy-pipeline.js.
+    setTimeout(() => { if (!S.progress && bar) bar.style.display = 'none'; }, 4000);
+  }
+}
+function progressDone(msg) {
+  const pctEl = $('mu-progress-pct');
+  if (pctEl) pctEl.textContent = '100%';
+  const labelEl = $('mu-progress-label');
+  if (labelEl) labelEl.textContent = `100% — ${msg}`;
+  const fillEl = $('mu-progress-fill');
+  if (fillEl) fillEl.style.width = '100%';
+  const barA = $('mu-progress-bar');
+  if (barA) {
+    barA.style.width = '100%';
+    barA.setAttribute('aria-valuenow', '100');
+  }
+  hideProgress();
+}
+function requestCancel() {
+  S.cancelRequested = true;
+  const cancelBtn = $('mu-progress-cancel');
+  if (cancelBtn) cancelBtn.disabled = true;
+  setStatus('Đã yêu cầu hủy — dừng sau bước hiện tại…');
+  log('Người dùng bấm Hủy — dừng sau bước hiện tại.');
+}
+
+// ---------------------------------------------------------------- viewport
+function initViewport() {
+  const container = $('mu-viewport');
+  if (!container) {
+    console.warn('[MeshyUltra] Không thấy #mu-viewport — viewport chưa khởi tạo.');
+    return false;
+  }
+  // preserveDrawingBuffer: true (sửa 2026-12-06, P0-4): bắt buộc để chụp
+  // PNG 1 frame (canvas.toBlob/toDataURL) và quay video (captureStream)
+  // hoạt động — không có cờ này, drawing buffer có thể bị xóa sau khi
+  // composite nên chụp ngoài lúc render ra ảnh đen (Đội 4 đo 1.572 B).
+  // Chi phí: xem ghi chú tương tự ở js/meshy-engine.js (giữ color buffer
+  // tốn thêm băng thông bộ nhớ, thường chỉ chậm vài % FPS).
+  renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.domElement.style.display = 'block';
+  container.appendChild(renderer.domElement);
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x14181f);
+  camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+  camera.position.set(0.9, 1.1, 1.6);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 0.5, 0);
+  controls.enableDamping = true;
+  // Ánh sáng (theo meshy-pipeline.js): hemisphere + key + fill.
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.1));
+  const key = new THREE.DirectionalLight(0xffffff, 1.6);
+  key.position.set(2, 3, 2);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.6);
+  fill.position.set(-2, 1, -1);
+  scene.add(fill);
+  // Lưới + mặt đất y=0.
+  const grid = new THREE.GridHelper(4, 20, 0x3a4356, 0x232a38);
+  gridHelper = grid;
+  scene.add(grid);
+  const ground = new THREE.Mesh(
+    new THREE.CircleGeometry(2, 48),
+    new THREE.MeshStandardMaterial({ color: 0x1c222c, roughness: 1 }),
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.001; // dưới lưới 1mm để không z-fight
+  ground.receiveShadow = true;
+  scene.add(ground);
+  charGroup = new THREE.Group();
+  scene.add(charGroup);
+  clock = new THREE.Clock();
+  const resize = () => {
+    const w = container.clientWidth || 640;
+    const h = container.clientHeight || 420;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(container);
+  window.addEventListener('resize', resize);
+  resize();
+  const animate = () => {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.1);
+    if (mixer && S.playing) mixer.update(dt);
+    controls.update();
+    renderer.render(scene, camera);
+    updateTimeline();
+  };
+  animate();
+  return true;
+}
+function frameCamera() {
+  if (!charGroup || !camera || !controls) return;
+  const box = new THREE.Box3().setFromObject(charGroup);
+  if (box.isEmpty()) return;
+  const c = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const s = Math.max(size.x, size.y, size.z, 0.2);
+  controls.target.set(c.x, c.y, c.z);
+  camera.position.set(c.x + s * 0.9, c.y + s * 0.7, c.z + s * 1.4);
+  controls.update();
+}
+function clearCharacter() {
+  stopClip();
+  if (skeletonHelper) {
+    if (scene) scene.remove(skeletonHelper);
+    skeletonHelper.geometry?.dispose?.();
+    skeletonHelper.material?.dispose?.();
+    skeletonHelper = null;
+  }
+  weightBackup.clear();
+  if (mixer) { mixer.stopAllAction(); mixer = null; }
+  if (charGroup) {
+    while (charGroup.children.length) {
+      const o = charGroup.children.pop();
+      o.traverse((n) => {
+        if (n.geometry) n.geometry.dispose?.();
+        if (n.material) {
+          (Array.isArray(n.material) ? n.material : [n.material]).forEach((m) => m.dispose?.());
+        }
+      });
+    }
+  }
+  S.clips = [];
+  S.currentClip = null;
+  S.loaded = false;
+  S.fileName = null;
+  S.sourceKind = null;
+  S.bytes = null;
+  const fb = document.querySelector('#mu-viewport .mu-viewport-fallback');
+  if (fb) fb.style.display = '';
+  renderClipList();
+}
+
+// ---------------------------------------------------------------- loaders
+let _gltfLoader = null;
+function getGLTFLoader() {
+  if (_gltfLoader) return _gltfLoader;
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder); // theo js/import.js
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/');
+  loader.setDRACOLoader(draco);
+  _gltfLoader = loader;
+  return loader;
+}
+function isCancelled(token) {
+  return S.cancelRequested || token !== S.loadToken;
+}
+
+// Đưa object + clip vào scene, đo thật, căn chân y=0, frame camera.
+function adoptModel(object, animations, fileName, sourceKind, bytes) {
+  charGroup.add(object);
+  charGroup.updateMatrixWorld(true);
+  // Đưa chân về y=0, căn giữa x/z (theo meshy-pipeline.js computeBBox/toRig).
+  const box = new THREE.Box3().setFromObject(charGroup);
+  if (!box.isEmpty()) {
+    object.position.x -= (box.min.x + box.max.x) / 2;
+    object.position.z -= (box.min.z + box.max.z) / 2;
+    object.position.y -= box.min.y;
+    charGroup.updateMatrixWorld(true);
+  }
+  S.loaded = true;
+  S.fileName = fileName;
+  S.sourceKind = sourceKind;
+  S.bytes = bytes || null;
+  S.clips = Array.isArray(animations) ? animations : [];
+  mixer = new THREE.AnimationMixer(charGroup);
+  if (S.speed && S.speed !== 1) mixer.timeScale = S.speed; // giữ tốc độ đã chọn khi nạp model mới
+  // Ẩn chữ "Chưa có model để hiển thị" của Đội A trong #mu-viewport.
+  const fb = document.querySelector('#mu-viewport .mu-viewport-fallback');
+  if (fb) fb.style.display = 'none';
+  frameCamera();
+  renderClipList();
+  const st = measureState();
+  log(`Đã tải ${fileName}: ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip.`);
+  return st;
+}
+function measureState() {
+  let vertexCount = 0;
+  let boneCount = 0;
+  if (charGroup) {
+    charGroup.traverse((o) => {
+      if (o.isMesh || o.isSkinnedMesh) vertexCount += o.geometry?.attributes?.position?.count || 0;
+      if (o.isBone) boneCount += 1;
+    });
+  }
+  return {
+    loaded: S.loaded,
+    fileName: S.fileName,
+    clipNames: S.clips.map((c) => c.name),
+    currentClip: S.currentClip,
+    status: S.status,
+    boneCount,
+    vertexCount,
+  };
+}
+
+// Parse bytes GLB/GLTF/FBX/OBJ. Hủy bằng cờ: kiểm tra trước và sau parse
+// (bản thân parse là đồng bộ nên không cắt được giữa chừng — hủy có hiệu lực
+// ngay trước/sau bước parse, không treo, không đưa model nửa vời vào scene).
+async function parseModelBytes(buf, fileName, token) {
+  if (isCancelled(token)) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+  const lower = fileName.toLowerCase();
+  if (/\.glb$|\.gltf$/i.test(lower)) {
+    const res = await getGLTFLoader().parseAsync(buf, '');
+    if (isCancelled(token)) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+    return { object: res.scene, animations: res.animations || [] };
+  }
+  if (/\.fbx$/i.test(lower)) {
+    const obj = new FBXLoader().parse(buf, '');
+    if (isCancelled(token)) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+    return { object: obj, animations: obj.animations || [] };
+  }
+  if (/\.obj$/i.test(lower)) {
+    // OBJ không kèm MTL: OBJLoader chỉ đọc geometry, texture sẽ thiếu (xem js/meshy-engine.js).
+    const text = new TextDecoder().decode(buf);
+    const obj = new OBJLoader().parse(text);
+    if (isCancelled(token)) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+    return { object: obj, animations: [] };
+  }
+  throw new Error(`Định dạng không hỗ trợ: ${fileName} — chỉ nhận .glb, .gltf, .fbx, .obj.`);
+}
+
+// ---------------------------------------------------------------- loadFile
+async function loadFile(file) {
+  if (!file) { setStatus('Chưa chọn file nào.'); return { ok: false, reason: 'no_file' }; }
+  if (!/\.(glb|gltf|fbx|obj)$/i.test(file.name)) {
+    fail(`Không nhập được ${file.name} — chỉ nhận file .glb, .gltf, .fbx, .obj.`);
+    return { ok: false, reason: 'bad_format' };
+  }
+  const token = ++S.loadToken;
+  backupCurrent('trước khi tải file mới');
+  setPhase('Queued', `Đã xếp hàng: ${file.name}`);
+  log(`Xếp hàng tải file ${file.name} (${fmtBytes(file.size)}).`);
+  setPhase('Processing', `Đang đọc ${file.name}`);
+  progressStart(`Đang đọc ${file.name}`, file.size || 1);
+  let buf;
+  try {
+    // FileReader để có % đọc file thật (arrayBuffer không báo tiến độ).
+    buf = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onprogress = (e) => {
+        if (e.lengthComputable) progressSet(e.loaded, e.total, `Đang đọc ${file.name}`);
+      };
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('Không đọc được file (FileReader lỗi).'));
+      reader.onabort = () => reject(Object.assign(new Error('cancelled'), { code: 'cancelled' }));
+      reader.readAsArrayBuffer(file);
+      // Hủy: cờ + abort reader nếu đang đọc.
+      const watch = setInterval(() => {
+        if (S.cancelRequested && reader.readyState === FileReader.LOADING) {
+          clearInterval(watch);
+          reader.abort();
+        } else if (reader.readyState === FileReader.DONE) clearInterval(watch);
+      }, 100);
+    });
+  } catch (err) {
+    if (err.code === 'cancelled' || S.cancelRequested) {
+      setPhase('Cancelled', 'Đã hủy khi đang đọc file.');
+      log(`Đã hủy tải ${file.name} ở bước đọc file.`);
+      hideProgress();
+      return { ok: false, reason: 'cancelled' };
+    }
+    fail(`Không đọc được file ${file.name}.`, err);
+    return { ok: false, reason: 'read_error', error: err };
+  }
+  if (isCancelled(token)) {
+    setPhase('Cancelled', 'Đã hủy trước khi parse.');
+    log(`Đã hủy tải ${file.name} trước bước parse.`);
+    hideProgress();
+    return { ok: false, reason: 'cancelled' };
+  }
+  progressSet(file.size, file.size, `Đang phân tích ${file.name}`);
+  setPhase('Processing', `Đang phân tích ${file.name}`);
+  let parsed;
+  try {
+    parsed = await parseModelBytes(buf, file.name, token);
+  } catch (err) {
+    if (err.code === 'cancelled' || S.cancelRequested) {
+      setPhase('Cancelled', 'Đã hủy khi đang phân tích file.');
+      log(`Đã hủy tải ${file.name} ở bước phân tích.`);
+      hideProgress();
+      return { ok: false, reason: 'cancelled' };
+    }
+    fail(`Không phân tích được ${file.name} — file có thể hỏng hoặc dùng nén không hỗ trợ (KTX2 chưa hỗ trợ).`, err);
+    return { ok: false, reason: 'parse_error', error: err };
+  }
+  if (isCancelled(token)) {
+    setPhase('Cancelled', 'Đã hủy trước khi đưa vào scene.');
+    hideProgress();
+    return { ok: false, reason: 'cancelled' };
+  }
+  clearCharacter();
+  const st = adoptModel(parsed.object, parsed.animations, file.name, 'file', buf);
+  progressDone(`Đã tải xong ${file.name}`);
+  setPhase('Completed', `${file.name} — ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip`);
+  return { ok: true, state: st };
+}
+
+// ---------------------------------------------------------------- loadSample
+// Nhân vật mẫu procedural: đầu + cổ + thân + tay/chân tách rời, A-pose
+// (tay dang ~30° so với thân, tay tách thân để demo rig), chân chạm y=0.
+function buildSampleGroup() {
+  const g = new THREE.Group();
+  const skin = new THREE.MeshStandardMaterial({ color: 0xe8b98a, roughness: 0.75 });
+  const shirt = new THREE.MeshStandardMaterial({ color: 0x7b5cff, roughness: 0.8 });
+  const pants = new THREE.MeshStandardMaterial({ color: 0x2f3b52, roughness: 0.85 });
+  const add = (geo, mat, x, y, z, rz = 0, rx = 0) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.rotation.z = rz;
+    m.rotation.x = rx;
+    g.add(m);
+    return m;
+  };
+  const H = 1.7;
+  const headR = 0.11;
+  add(new THREE.SphereGeometry(headR, 24, 18), skin, 0, H - headR, 0); // đầu
+  add(new THREE.CylinderGeometry(0.045, 0.05, 0.09, 12), skin, 0, H - headR * 2 - 0.045, 0); // cổ
+  add(new THREE.CapsuleGeometry(0.16, 0.42, 6, 16), shirt, 0, 1.08, 0); // thân
+  const armLen = 0.62;
+  const armAng = THREE.MathUtils.degToRad(30); // A-pose: tay dang 30°
+  for (const side of [-1, 1]) {
+    // Tay tách thân: vai bắt đầu ngoài mép thân (x = ±0.22), không dính thân.
+    const shoulderX = side * 0.22;
+    const shoulderY = 1.38;
+    const arm = add(new THREE.CapsuleGeometry(0.045, armLen, 4, 12), skin,
+      shoulderX + side * Math.sin(armAng) * armLen / 2,
+      shoulderY - Math.cos(armAng) * armLen / 2, 0, side * armAng);
+    void arm;
+    add(new THREE.SphereGeometry(0.05, 12, 10), skin, // bàn tay
+      shoulderX + side * Math.sin(armAng) * armLen,
+      shoulderY - Math.cos(armAng) * armLen, 0);
+    const leg = add(new THREE.CapsuleGeometry(0.06, 0.72, 4, 12), pants,
+      side * 0.09, 0.45, 0);
+    void leg;
+    add(new THREE.BoxGeometry(0.09, 0.05, 0.22), pants, side * 0.09, 0.025, 0.05); // bàn chân
+  }
+  return g;
+}
+async function loadSample() {
+  const token = ++S.loadToken;
+  backupCurrent('trước khi tạo nhân vật mẫu');
+  setPhase('Processing', 'Đang tạo nhân vật mẫu procedural');
+  log('Tạo nhân vật mẫu procedural (A-pose, tay tách thân).');
+  try {
+    clearCharacter();
+    if (isCancelled(token)) {
+      setPhase('Cancelled', 'Đã hủy khi đang tạo mẫu.');
+      hideProgress();
+      return { ok: false, reason: 'cancelled' };
+    }
+    const g = buildSampleGroup();
+    const st = adoptModel(g, [], 'nhan-vat-mau-procedural', 'sample', null);
+    setPhase('Completed', `${SAMPLE_NOTE} Cao 1,70 m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · 0 xương · 0 clip`);
+    log(SAMPLE_NOTE);
+    return { ok: true, state: st };
+  } catch (err) {
+    fail('Không tạo được nhân vật mẫu.', err);
+    return { ok: false, reason: 'sample_error', error: err };
+  }
+}
+
+// ---------------------------------------------------------------- loadCase
+async function loadCase() {
+  const token = ++S.loadToken;
+  backupCurrent('trước khi tải case Hòa thượng');
+  setPhase('Queued', 'Đã xếp hàng: case Hòa thượng (hoathuong_rig_anim.glb)');
+  log(`Xếp hàng tải case Hòa thượng: ${CASE_URL} (${fmtBytes(CASE_SIZE_BYTES)}, 9 clip, 59 xương Mixamo).`);
+  setPhase('Processing', 'Đang tải case Hòa thượng');
+  progressStart('Đang tải case Hòa thượng', CASE_SIZE_BYTES);
+  let buf;
+  try {
+    const res = await fetch(CASE_URL);
+    if (!res.ok) throw new Error(`Máy chủ trả HTTP ${res.status} — kiểm tra đường dẫn ${CASE_URL}.`);
+    const total = Number(res.headers.get('content-length')) || CASE_SIZE_BYTES;
+    if (!res.body) {
+      buf = await res.arrayBuffer();
+      progressSet(total, total, 'Đã tải xong case Hòa thượng');
+    } else {
+      const reader = res.body.getReader();
+      const chunks = [];
+      let received = 0;
+      const startedAt = Date.now();
+      for (;;) {
+        if (S.cancelRequested || token !== S.loadToken) {
+          await reader.cancel().catch(() => {});
+          throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+        progressSet(received, total, 'Đang tải case Hòa thượng');
+        void startedAt;
+      }
+      buf = new Uint8Array(received);
+      let off = 0;
+      for (const c of chunks) { buf.set(c, off); off += c.length; }
+      buf = buf.buffer;
+    }
+  } catch (err) {
+    if (err.code === 'cancelled' || S.cancelRequested) {
+      setPhase('Cancelled', 'Đã hủy khi đang tải case Hòa thượng.');
+      log('Đã hủy tải case Hòa thượng.');
+      hideProgress();
+      return { ok: false, reason: 'cancelled' };
+    }
+    fail(`Không tải được case Hòa thượng (${CASE_URL}).`, err);
+    return { ok: false, reason: 'fetch_error', error: err };
+  }
+  if (isCancelled(token)) {
+    setPhase('Cancelled', 'Đã hủy trước khi phân tích case.');
+    hideProgress();
+    return { ok: false, reason: 'cancelled' };
+  }
+  progressSet(CASE_SIZE_BYTES, CASE_SIZE_BYTES, 'Đang phân tích case Hòa thượng');
+  setPhase('Processing', 'Đang phân tích case Hòa thượng');
+  let parsed;
+  try {
+    parsed = await parseModelBytes(buf, 'hoathuong_rig_anim.glb', token);
+  } catch (err) {
+    if (err.code === 'cancelled' || S.cancelRequested) {
+      setPhase('Cancelled', 'Đã hủy khi đang phân tích case.');
+      hideProgress();
+      return { ok: false, reason: 'cancelled' };
+    }
+    fail('Không phân tích được file case Hòa thượng.', err);
+    return { ok: false, reason: 'parse_error', error: err };
+  }
+  if (isCancelled(token)) {
+    setPhase('Cancelled', 'Đã hủy trước khi đưa case vào scene.');
+    hideProgress();
+    return { ok: false, reason: 'cancelled' };
+  }
+  clearCharacter();
+  const st = adoptModel(parsed.object, parsed.animations, 'hoathuong_rig_anim.glb', 'case', buf);
+  // Đối chiếu 9 clip đo thật với bảng kỳ vọng — lệch thì báo log, không bịa số.
+  const got = new Map(st.clipNames.map((n, i) => [n, S.clips[i]?.duration]));
+  const missing = CASE_CLIPS_EXPECTED.filter((c) => !got.has(c.name)).map((c) => c.name);
+  const wrongDur = CASE_CLIPS_EXPECTED.filter((c) => {
+    const d = got.get(c.name);
+    return d != null && Math.abs(d - c.duration) > 0.05;
+  }).map((c) => `${c.name} (đo ${got.get(c.name)?.toFixed(3)}s, kỳ vọng ${c.duration}s)`);
+  if (missing.length) log(`Cảnh báo case: thiếu clip so với kỳ vọng: ${missing.join(', ')}.`);
+  if (wrongDur.length) log(`Cảnh báo case: thời lượng lệch kỳ vọng: ${wrongDur.join('; ')}.`);
+  progressDone('Đã tải xong case Hòa thượng');
+  setPhase('Completed', `Case Hòa thượng — ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương Mixamo · ${st.clipNames.length} clip. ${CASE_CLIP_NOTE}`);
+  log(CASE_CLIP_NOTE);
+  return { ok: true, state: st };
+}
+
+// ---------------------------------------------------------------- clip list
+function renderClipList() {
+  const el = $('mu-clip-list');
+  if (!el) return;
+  if (!S.loaded || !S.clips.length) {
+    el.innerHTML = S.loaded
+      ? `<li class="mu-clip-empty">Model này không có clip nào.${S.sourceKind === 'sample' ? ` ${SAMPLE_NOTE}` : ''}</li>`
+      : '<li class="mu-clip-empty">Chưa có model — tải file, nhân vật mẫu hoặc case Hòa thượng để xem clip.</li>';
+    return;
+  }
+  el.innerHTML = S.clips.map((c) => {
+    const expected = S.sourceKind === 'case'
+      ? CASE_CLIPS_EXPECTED.find((e) => e.name === c.name) : null;
+    const dur = c.duration;
+    const durText = fmtDur(dur);
+    const note = expected ? ` · kỳ vọng ${fmtDur(expected.duration)}` : '';
+    const active = S.currentClip === c.name ? ' mu-clip-active' : '';
+    return `<li><button type="button" class="mu-clip-item${active}" data-clip="${c.name.replace(/"/g, '&quot;')}" title="${c.name} — ${durText}${S.sourceKind === 'case' ? ` · ${CASE_CLIP_NOTE}` : ''}">${c.name} <span class="mu-clip-dur">${durText}${note}</span></button></li>`;
+  }).join('') + (S.sourceKind === 'case'
+    ? `<li class="mu-clip-note">${CASE_CLIP_NOTE}</li>` : '');
+}
+function onClipListClick(e) {
+  const btn = e.target?.closest?.('[data-clip]');
+  if (!btn) return;
+  playClip(btn.dataset.clip);
+}
+
+// ---------------------------------------------------------------- playback
+function requireModel(action) {
+  if (!S.loaded || !charGroup || !charGroup.children.length) {
+    setStatus('Chưa có model — hãy tải file, nhân vật mẫu hoặc case Hòa thượng trước.');
+    log(`Không ${action} được: chưa có model.`);
+    return false;
+  }
+  return true;
+}
+function playClip(name) {
+  if (!requireModel('phát clip')) return { ok: false, reason: 'no_model' };
+  const clip = S.clips.find((c) => c.name === name);
+  if (!clip) {
+    setStatus(`Không tìm thấy clip "${name}" trong model này.`);
+    log(`Không phát được: không có clip "${name}" (đang có: ${S.clips.map((c) => c.name).join(', ') || 'không có clip nào'}).`);
+    return { ok: false, reason: 'clip_not_found' };
+  }
+  if (!mixer) mixer = new THREE.AnimationMixer(charGroup);
+  if (S.speed && S.speed !== 1) mixer.timeScale = S.speed;
+  const action = mixer.clipAction(clip);
+  if (currentAction && currentAction !== action) currentAction.fadeOut(0.25);
+  currentAction = action;
+  action.reset().fadeIn(0.25).play();
+  action.setLoop(S.loop === false ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+  action.paused = false;
+  S.currentClip = clip.name;
+  S.playing = true;
+  renderClipList();
+  setStatus(`Đang phát "${clip.name}" (${fmtDur(clip.duration)} · ${clip.duration * S.fps | 0} frame @ ${S.fps} fps).`);
+  log(`Phát clip "${clip.name}" (${fmtDur(clip.duration)}).`);
+  return { ok: true, clip: clip.name };
+}
+function pauseClip() {
+  if (!requireModel('tạm dừng')) return { ok: false, reason: 'no_model' };
+  if (!currentAction) {
+    setStatus('Chưa phát clip nào để tạm dừng.');
+    return { ok: false, reason: 'no_clip' };
+  }
+  currentAction.paused = true;
+  S.playing = false;
+  setStatus(`Đã tạm dừng "${S.currentClip}".`);
+  return { ok: true };
+}
+function resumeClip() {
+  if (!requireModel('phát tiếp')) return { ok: false, reason: 'no_model' };
+  if (!currentAction) {
+    // Chưa phát clip nào: phát clip đầu tiên nếu có.
+    if (S.clips.length) return playClip(S.clips[0].name);
+    setStatus('Model này không có clip nào để phát.');
+    return { ok: false, reason: 'no_clip' };
+  }
+  currentAction.paused = false;
+  S.playing = true;
+  setStatus(`Đang phát "${S.currentClip}".`);
+  return { ok: true };
+}
+function stopClip() {
+  if (currentAction) { currentAction.stop(); currentAction = null; }
+  S.playing = false;
+  S.currentClip = null;
+}
+
+// --- Tua / lặp / tốc độ (redesign 2026-12-06) ---
+// Slider #mu-timeline trước đây không có listener nào nên kéo không tua
+// được. Giờ tua thật qua currentAction.time + mixer.update(0) để áp pose
+// ngay cả khi đang tạm dừng. updateTimeline() bỏ qua lúc đang kéo (cờ
+// scrubbing) để vòng render không giật lại giá trị slider.
+let scrubbing = false;
+function totalFramesOf() {
+  if (!currentAction) return 0;
+  return Math.max(1, Math.round(currentAction.getClip().duration * S.fps));
+}
+function seekTo(frame) {
+  if (!requireModel('tua')) return { ok: false, reason: 'no_model' };
+  if (!currentAction) { setStatus('Chưa phát clip nào để tua.'); return { ok: false, reason: 'no_clip' }; }
+  const total = totalFramesOf();
+  const f = Math.max(1, Math.min(total, Math.round(Number(frame) || 1)));
+  currentAction.time = (f - 1) / S.fps;
+  if (mixer) mixer.update(0);
+  updateTimeline();
+  return { ok: true, frame: f, total };
+}
+function setLoop(on) {
+  S.loop = !!on;
+  if (currentAction) currentAction.setLoop(S.loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+  return { ok: true, loop: S.loop };
+}
+function setSpeed(rate) {
+  const r = Number(rate);
+  S.speed = Number.isFinite(r) && r > 0 ? r : 1;
+  if (mixer) mixer.timeScale = S.speed;
+  return { ok: true, speed: S.speed };
+}
+function setFps(fps) {
+  const n = parseInt(fps, 10);
+  if (!FPS_OPTIONS.includes(n)) {
+    setStatus(`FPS phải là một trong ${FPS_OPTIONS.join(' / ')} (nhận ${fps}).`);
+    return { ok: false, reason: 'invalid_fps' };
+  }
+  S.fps = n;
+  log(`Đổi FPS hiển thị timeline sang ${n} (chỉ đổi cách đếm frame, không đổi tốc độ phát).`);
+  updateTimeline();
+  return { ok: true, fps: n };
+}
+function updateTimeline() {
+  const el = $('mu-timeline');
+  if (scrubbing) return; // đang kéo slider — để yên giá trị người dùng đang chọn
+  if (!el || !currentAction) {
+    if (el && !currentAction && S.loaded) {
+      if (el.tagName === 'INPUT') { el.value = 0; }
+      else el.textContent = 'Chưa phát clip nào.';
+    }
+    return;
+  }
+  const clip = currentAction.getClip();
+  const t = currentAction.time;
+  const totalFrames = Math.max(1, Math.round(clip.duration * S.fps));
+  const frame = Math.min(totalFrames, Math.floor(t * S.fps) + 1);
+  if (el.tagName === 'INPUT') {
+    el.max = String(totalFrames);
+    el.value = String(frame);
+    el.setAttribute('aria-valuetext', `Frame ${frame}/${totalFrames} · ${t.toFixed(2)}s/${clip.duration.toFixed(2)}s`);
+  } else {
+    el.textContent = `Frame ${frame}/${totalFrames} · ${t.toFixed(2)}s / ${clip.duration.toFixed(2)}s · ${clip.name} @ ${S.fps} fps`;
+  }
+}
+
+// ---------------------------------------------------------------- backup / rollback
+// backup() LƯU BẢN SAO bytes gốc + danh sách clip vào bộ nhớ (không ghi đè
+// file gốc, không sửa âm thầm). Mọi thao tác sửa sau này PHẢI gọi backup()
+// trước — hàm này expose cho các đội khác dùng chung.
+// Trả { ok, fileName, clipNames, bytes, at } hoặc { ok:false, reason }.
+function backup() {
+  if (!S.loaded) {
+    setStatus('Chưa có model để backup.');
+    log('Backup thất bại: chưa có model.');
+    return { ok: false, reason: 'no_model' };
+  }
+  S.backupData = {
+    bytes: S.bytes ? S.bytes.slice(0) : null, // bản sao — bytes gốc không bị động vào
+    fileName: S.fileName,
+    sourceKind: S.sourceKind,
+    clipNames: S.clips.map((c) => c.name),
+    at: new Date().toISOString(),
+  };
+  log(`Đã backup ${S.fileName} (${S.backupData.bytes ? fmtBytes(S.backupData.bytes.byteLength) : 'mẫu procedural, không có bytes'} · ${S.backupData.clipNames.length} clip).`);
+  setStatus(`Đã backup ${S.fileName} — có thể rollback về bản này.`);
+  return { ok: true, ...S.backupData, bytes: S.backupData.bytes?.byteLength ?? 0 };
+}
+// Tự backup model hiện tại trước khi thay bằng model mới (để rollback được).
+function backupCurrent(context) {
+  if (!S.loaded) return null;
+  const r = backup();
+  if (r.ok) log(`Tự backup ${context || ''}.`);
+  return r;
+}
+async function rollback() {
+  if (!S.backupData) {
+    setStatus('Chưa có bản backup nào để khôi phục — hãy bấm Backup trước khi sửa.');
+    log('Rollback thất bại: chưa có bản backup nào.');
+    return { ok: false, reason: 'no_backup' };
+  }
+  const b = S.backupData;
+  const token = ++S.loadToken;
+  setPhase('Processing', `Đang khôi phục bản backup ${b.fileName}`);
+  log(`Rollback về bản backup ${b.fileName} (lưu lúc ${b.at}).`);
+  try {
+    if (b.sourceKind === 'sample' || !b.bytes) {
+      clearCharacter();
+      if (isCancelled(token)) return { ok: false, reason: 'cancelled' };
+      const st = adoptModel(buildSampleGroup(), [], 'nhan-vat-mau-procedural', 'sample', null);
+      setPhase('Completed', `Đã khôi phục nhân vật mẫu procedural (bản backup lúc ${b.at}).`);
+      return { ok: true, state: st };
+    }
+    const parsed = await parseModelBytes(b.bytes.slice(0), b.fileName, token);
+    if (isCancelled(token)) return { ok: false, reason: 'cancelled' };
+    clearCharacter();
+    const st = adoptModel(parsed.object, parsed.animations, b.fileName, b.sourceKind, b.bytes.slice(0));
+    setPhase('Completed', `Đã khôi phục ${b.fileName} từ bản backup (${st.clipNames.length} clip).`);
+    log(`Rollback xong: ${b.fileName} — ${st.clipNames.length} clip (${st.clipNames.join(', ')}).`);
+    return { ok: true, state: st };
+  } catch (err) {
+    fail(`Không khôi phục được bản backup ${b.fileName}.`, err);
+    return { ok: false, reason: 'rollback_error', error: err };
+  }
+}
+
+// ---------------------------------------------------------------- fullscreen
+function toggleFullscreen() {
+  const container = $('mu-viewport');
+  if (!container) { setStatus('Không thấy viewport để mở toàn màn hình.'); return; }
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else container.requestFullscreen?.().catch(() => {
+    setStatus('Trình duyệt không cho mở toàn màn hình.');
+  });
+}
+
+// ---------------------------------------------------------------- view helpers (Đội 2)
+// Góc camera / hiển thị cho toolbar studio. Engine (Đội 1) dùng các hàm này
+// làm fallback khi chưa có implement riêng; HTML gọi engine trước, MeshyUltra sau.
+// Không có model vẫn đổi được góc nhìn (tâm mặc định) — không throw.
+function setCameraView(view) {
+  if (!camera || !controls) return { ok: false, reason: 'no_viewport' };
+  let c = new THREE.Vector3(0, 0.9, 0);
+  let s = 1.7;
+  if (charGroup && charGroup.children.length) {
+    const box = new THREE.Box3().setFromObject(charGroup);
+    if (!box.isEmpty()) {
+      c = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+      s = Math.max(size.x, size.y, size.z, 0.2);
+    }
+  }
+  const d = s * 1.6;
+  const pos = {
+    front: [c.x, c.y, c.z + d],
+    back: [c.x, c.y, c.z - d],
+    left: [c.x - d, c.y, c.z],
+    right: [c.x + d, c.y, c.z],
+    top: [c.x, c.y + d, c.z + 0.001],
+    iso: [c.x + s * 0.9, c.y + s * 0.7, c.z + s * 1.4],
+  }[view] || [c.x + s * 0.9, c.y + s * 0.7, c.z + s * 1.4];
+  controls.target.set(c.x, c.y, c.z);
+  camera.position.set(pos[0], pos[1], pos[2]);
+  controls.update();
+  return { ok: true, view };
+}
+function setWireframe(on) {
+  if (!charGroup || !charGroup.children.length) return { ok: false, reason: 'no_model' };
+  let n = 0;
+  charGroup.traverse((o) => {
+    if (!o.isMesh && !o.isSkinnedMesh) return;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
+      if (m && 'wireframe' in m) { m.wireframe = !!on; n++; }
+    });
+  });
+  return { ok: true, wireframe: !!on, materials: n };
+}
+function setSkeletonVisible(on) {
+  if (!charGroup || !charGroup.children.length) return { ok: false, reason: 'no_model' };
+  if (on && !skeletonHelper) {
+    skeletonHelper = new THREE.SkeletonHelper(charGroup);
+    if (scene) scene.add(skeletonHelper);
+  }
+  if (skeletonHelper) skeletonHelper.visible = !!on;
+  return { ok: true, visible: !!on };
+}
+// Weight: tô màu từng đỉnh theo xương ảnh hưởng mạnh nhất (màu = hash tên xương
+// qua chỉ số xương). Bật: thay material bằng MeshBasicMaterial vertexColors
+// (lưu material gốc để khôi phục); tắt: trả material gốc + xóa attribute color.
+function setWeightVisible(on) {
+  if (!charGroup || !charGroup.children.length) return { ok: false, reason: 'no_model' };
+  let n = 0;
+  charGroup.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    const geo = o.geometry;
+    if (on) {
+      if (weightBackup.has(o)) return;
+      const si = geo.attributes.skinIndex;
+      const sw = geo.attributes.skinWeight;
+      const pos = geo.attributes.position;
+      if (!si || !sw || !pos) return;
+      const colors = new Float32Array(pos.count * 3);
+      const c = new THREE.Color();
+      const comps = Math.min(4, sw.itemSize || 4);
+      for (let i = 0; i < pos.count; i++) {
+        let bi = 0;
+        let bw = -1;
+        for (let k = 0; k < comps; k++) {
+          const w = sw.getComponent(i, k);
+          if (w > bw) { bw = w; bi = si.getComponent(i, k); }
+        }
+        c.setHSL((((bi * 47) % 360) / 360), 0.75, 0.55);
+        colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      weightBackup.set(o, o.material);
+      o.material = new THREE.MeshBasicMaterial({ vertexColors: true });
+      n++;
+    } else if (weightBackup.has(o)) {
+      o.material = weightBackup.get(o);
+      weightBackup.delete(o);
+      geo.deleteAttribute('color');
+      n++;
+    }
+  });
+  return { ok: true, visible: !!on, meshes: n };
+}
+function setGridVisible(on) {
+  if (!gridHelper) return { ok: false, reason: 'no_viewport' };
+  gridHelper.visible = !!on;
+  return { ok: true, visible: !!on };
+}
+function getClips() { return S.clips.slice(); }
+
+// ---------------------------------------------------------------- init / wiring
+function wireButtons() {
+  $('mu-progress-cancel')?.addEventListener('click', requestCancel);
+  $('mu-play-btn')?.addEventListener('click', () => { void resumeClip(); });
+  $('mu-pause-btn')?.addEventListener('click', () => { void pauseClip(); });
+  $('mu-backup-btn')?.addEventListener('click', () => { void backup(); });
+  $('mu-rollback-btn')?.addEventListener('click', () => { void rollback(); });
+  $('mu-fullscreen-btn')?.addEventListener('click', toggleFullscreen);
+  $('mu-clip-list')?.addEventListener('click', onClipListClick);
+  const fpsEl = $('mu-fps');
+  if (fpsEl) {
+    if (!FPS_OPTIONS.includes(parseInt(fpsEl.value, 10))) fpsEl.value = '30';
+    S.fps = parseInt(fpsEl.value, 10) || 30;
+    fpsEl.addEventListener('change', () => setFps(fpsEl.value));
+  }
+  // Timeline scrub (redesign 2026-12-06): slider #mu-timeline trước đây
+  // không có listener input/change nào — kéo không tua được.
+  const tlEl = $('mu-timeline');
+  if (tlEl) {
+    tlEl.addEventListener('pointerdown', () => { scrubbing = true; });
+    tlEl.addEventListener('input', () => { scrubbing = true; seekTo(parseInt(tlEl.value, 10) || 1); });
+    tlEl.addEventListener('change', () => { scrubbing = false; });
+    tlEl.addEventListener('pointerup', () => { scrubbing = false; });
+  }
+  // Nút tải — id thật của Đội A (tools/meshy.html) + id dự phòng theo brief.
+  // Upload: #mu-upload (input file) + #mu-upload-btn (mở hộp chọn file).
+  $('mu-upload')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (f) void loadFile(f);
+  });
+  $('mu-upload-btn')?.addEventListener('click', () => $('mu-upload')?.click());
+  $('mu-file-input')?.addEventListener('change', (e) => {
+    const f = e.target.files?.[0];
+    if (f) void loadFile(f);
+  });
+  // Mẫu procedural: #mu-sample-btn (Đội A).
+  $('mu-sample-btn')?.addEventListener('click', () => { void loadSample(); });
+  $('mu-load-sample-btn')?.addEventListener('click', () => { void loadSample(); });
+  // Case Hòa thượng: #mu-case-btn (khu viewport) + #mu-case-load-btn (khu case study).
+  $('mu-case-btn')?.addEventListener('click', () => { void loadCase(); });
+  $('mu-case-load-btn')?.addEventListener('click', () => { void loadCase(); });
+  $('mu-load-case-btn')?.addEventListener('click', () => { void loadCase(); });
+}
+function init() {
+  if (S.ready) return window.MeshyUltra;
+  const ok = initViewport();
+  wireButtons();
+  setPhase('Pending', 'Chưa có model — tải file, nhân vật mẫu hoặc case Hòa thượng.');
+  renderClipList();
+  if (!ok) log('Cảnh báo: không thấy #mu-viewport — viewport chưa khởi tạo, các hàm load vẫn chạy khi HTML có đủ id.');
+  else log('MeshyUltra đã khởi tạo viewport (OrbitControls, grid, ground y=0).');
+  S.ready = true;
+  return window.MeshyUltra;
+}
+
+function getState() {
+  return measureState();
+}
+
+// ---------------------------------------------------------------- public API
+const MeshyUltra = {
+  init,
+  loadFile,
+  loadSample,
+  loadCase,
+  playClip,
+  pause: pauseClip,
+  play: resumeClip,
+  stop: () => { if (!requireModel('dừng')) return { ok: false, reason: 'no_model' }; stopClip(); renderClipList(); setStatus('Đã dừng phát.'); return { ok: true }; },
+  setFps,
+  seekTo,
+  setLoop,
+  setSpeed,
+  backup,
+  rollback,
+  getState,
+  cancel: requestCancel,
+  setPhaseState,
+  toggleFullscreen,
+  setCameraView,
+  setWireframe,
+  setSkeletonVisible,
+  setWeightVisible,
+  setGridVisible,
+  getClips,
+  log,
+  setStatus,
+  // Expose scene/model cho module khác (FBX export, Rig scanBones, inspector).
+  // Chỉ đọc — không cho module khác ghi đè scene.
+  get scene() { return scene; },
+  get model() { return charGroup; },
+  get mixer() { return mixer; },
+  get camera() { return camera; },
+  get renderer() { return renderer; },
+  get controls() { return controls; },
+  CASE_URL,
+  CASE_CLIPS_EXPECTED,
+  CASE_CLIP_NOTE,
+  SAMPLE_NOTE,
+  get status() { return S.status; },
+  get loaded() { return S.loaded; },
+  get clipNames() { return S.clips.map((c) => c.name); },
+  get currentClip() { return S.currentClip; },
+  get fps() { return S.fps; },
+};
+window.MeshyUltra = MeshyUltra;
+
+// Tự khởi tạo khi DOM sẵn sàng (HTML load module này đầu tiên nên DOM có thể
+// chưa xong — chờ DOMContentLoaded; nếu script load sau thì init ngay).
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', init, { once: true });
+} else {
+  init();
+}
+export default MeshyUltra;

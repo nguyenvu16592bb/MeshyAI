@@ -1,0 +1,266 @@
+/* main.css — 3DLabTools-style clone. 3-column layout, stacks on phone (<=900px). */
+* { box-sizing: border-box; }
+:root { --bg: #14161b; --panel: #1e2128; --panel2: #262a33; --text: #e8eaf0; --muted: #9aa0ae; --accent: #4f8cff; --ok: #37b24d; --warn: #f08c00; --bad: #e03131; --border: #333845; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+a { color: var(--accent); }
+button { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; font-size: 15px; cursor: pointer; min-height: 44px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.on { background: var(--accent); color: #fff; }
+input, select { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px; font-size: 15px; min-height: 40px; }
+.muted { color: var(--muted); font-size: 13px; }
+.warn { color: var(--warn); } .warn.High { color: var(--bad); font-weight: 600; }
+
+/* header */
+header.top { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.logo { font-weight: 800; font-size: 20px; }
+.logo span { color: var(--accent); }
+header.top h1 { font-size: 18px; margin: 0 8px 0 0; }
+.status { padding: 6px 10px; border-radius: 20px; background: var(--panel2); font-size: 13px; }
+.status.ok { background: #12351a; color: #8ce99a; }
+.status.bad { background: #3d1414; color: #ffa8a8; }
+#what-box { display: none; width: 100%; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+#what-box.open { display: block; }
+
+/* layout */
+.layout { display: grid; grid-template-columns: 240px 1fr 320px; gap: 0; min-height: calc(100vh - 120px); }
+nav.side { background: var(--panel); border-right: 1px solid var(--border); padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+nav.side a { display: block; padding: 10px 12px; border-radius: 8px; color: var(--text); text-decoration: none; }
+nav.side a.active { background: var(--accent); color: #fff; }
+nav.side a .tag { float: right; font-size: 11px; opacity: .8; }
+aside.packs { border-right: 1px solid var(--border); padding: 12px; overflow-y: auto; }
+aside.packs h2, aside.state h2 { font-size: 13px; letter-spacing: .08em; color: var(--muted); margin: 4px 0 10px; }
+.pack { display: block; width: 100%; text-align: left; margin-bottom: 8px; }
+.pack.active { border-color: var(--accent); }
+.pack b { display: block; } .pack span { font-size: 12px; color: var(--muted); }
+main.workspace { padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#viewport { position: relative; height: 420px; background: #101218; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+#viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.toolbar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; }
+.toolbar button { padding: 6px 9px; min-height: 36px; font-size: 13px; background: rgba(38,42,51,.92); }
+.playback { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+.playback input[type=range] { flex: 1; min-width: 140px; }
+#clip-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.clip { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.clip.selected { border-color: var(--accent); }
+.clip .dur, .clip .res { font-size: 12px; color: var(--muted); }
+.clip .res { color: var(--ok); }
+#steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.step { padding: 8px 10px; border-radius: 20px; background: var(--panel2); font-size: 13px; border: 1px solid var(--border); }
+.step.done { background: #12351a; border-color: var(--ok); }
+.step.active { border-color: var(--accent); }
+aside.state { border-left: 1px solid var(--border); padding: 12px; overflow-y: auto; }
+.insp-tabs { display: flex; gap: 4px; margin-bottom: 10px; }
+.insp-tab { flex: 1; min-height: 40px; }
+.insp-tab.active { background: var(--accent); color: #fff; }
+.insp-panel { display: none; } .insp-panel.active { display: block; }
+ul.bones { columns: 2; font-size: 13px; max-height: 220px; overflow-y: auto; padding-left: 18px; }
+.map-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.map-row span { width: 110px; font-size: 13px; }
+.map-row select { flex: 1; min-width: 0; }
+.map-row.missing select { border-color: var(--bad); }
+.ret { padding: 8px; border-radius: 8px; margin-bottom: 6px; background: var(--panel2); }
+.ret.Ready { border-left: 4px solid var(--ok); }
+.ret.REVIEW { border-left: 4px solid var(--warn); }
+.ret.FAIL { border-left: 4px solid var(--bad); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #000; color: #fff; padding: 12px 16px; border-radius: 10px; max-width: 90vw; display: none; z-index: 50; }
+#toast.show { display: block; }
+dialog { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 12px; max-width: 92vw; }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+
+/* tools home */
+.home { max-width: 960px; margin: 0 auto; padding: 20px 16px 60px; }
+.home h1 { font-size: 28px; }
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
+.tool-card { display: block; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; text-decoration: none; color: var(--text); }
+.tool-card h3 { margin: 0 0 6px; }
+.tool-card p { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+.badge { font-size: 12px; padding: 3px 8px; border-radius: 12px; background: #12351a; color: #8ce99a; }
+.badge.soon { background: #3a2f10; color: #ffd43b; }
+.badge.unknown { background: #333; color: #ccc; }
+.flow-steps { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.flow-steps div { background: var(--panel2); border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  nav.side { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+  nav.side a { white-space: nowrap; }
+  aside.packs, aside.state { border: 0; border-bottom: 1px solid var(--border); }
+  #viewport { height: 320px; }
+}
+
+/* light theme (Viewer: Giao diện Tối/Sáng/Hệ thống) */
+body.light { --bg: #f2f2f2; --panel: #ffffff; --panel2: #e8e8e8; --text: #16181d; --muted: #5a606c; --border: #cccccc; }
+body.light #viewport { background: #e8e8e8; }
+
+/* 3D Viewer layout */
+.viewer-layout { grid-template-columns: 290px 1fr 320px; }
+
+/* D1 (wave 2): stack the 3-column viewer grid at <=900px.
+   The earlier @media (max-width: 900px) block only sets .layout to 1fr,
+   but the .viewer-layout rule above sits AFTER it and re-imposes
+   290px 1fr 320px (= 634px scrollWidth at a 390px viewport). This later
+   media query wins at narrow widths (same breakpoint, higher specificity
+   .layout.viewer-layout, later in the file). Desktop keeps 290px 1fr 320px.
+   minmax(0, 1fr) + min-width: 0 on the grid children also stop any single
+   wide child (e.g. a table in aside.state) from re-stretching the track.
+   The 7 wave-1 per-page <style> overrides (.layout.viewer-layout { 1fr })
+   stay valid and agree with this rule. */
+@media (max-width: 900px) {
+  .layout.viewer-layout { grid-template-columns: minmax(0, 1fr); }
+  .layout.viewer-layout > * { min-width: 0; }
+  /* D1: basicrig select#br-bodyform (336px intrinsic, long JS-populated
+     options) sits in an inline-flex label that does not wrap, so it
+     overflowed to 404px. Let the label wrap and the select shrink. */
+  #br-step2 .row label { flex-wrap: wrap; }
+  #br-bodyform { min-width: 0; }
+  /* D1: #rigbiendang-box (JS-mounted widget) intermittently widened its
+     page to 437px; allow the flex item to shrink and wrap long report
+     text (same overflow-wrap the animation pages already use inline). */
+  #rigbiendang-box { min-width: 0; max-width: 100%; }
+  #rigbiendang-box .rigbiendang-report { overflow-wrap: anywhere; }
+  /* D1: rig-algorithms - main.ral-main is a grid whose 1fr track is
+     minmax(auto, 1fr): the THREE canvas (419px intrinsic) inside
+     .ral-viewport forces the track to 420.8px, so the page scrolls to
+     437px. minmax(0, 1fr) caps the track at the viewport (the viewport
+     has overflow: hidden, so the canvas is clipped, not the page).
+     main.ral-main (0,1,1) beats .ral-main (0,1,0) in rig-algorithms.css. */
+  main.ral-main { grid-template-columns: minmax(0, 1fr); }
+  /* D1: rig-algorithms - same long-options bodyform select: after the
+     grid fix the page still scrolled to 424px via a 395px .ral-row label
+     (select#ral-bodyform). Let the label wrap and shrink. */
+  .ral-main .ral-row label { flex-wrap: wrap; min-width: 0; }
+  #ral-bodyform { min-width: 0; max-width: 100%; }
+  /* D1: testrig - select#tr3d-bodyform (same long JS-populated options,
+     364px intrinsic) in a plain label inside .row forced the panel to
+     378px / page to 395px. Make the label a wrapping flex container so
+     the select drops below the text and shrinks. */
+  .tr3d-main .row label { display: inline-flex; flex-wrap: wrap; min-width: 0; }
+  #tr3d-bodyform { min-width: 0; }
+}
+.left-col { display: flex; flex-direction: column; border-right: 1px solid var(--border); min-width: 0; }
+.left-col nav.side { border-right: 0; border-bottom: 1px solid var(--border); }
+#scene-panel { padding: 12px; overflow-y: auto; }
+#scene-panel h2 { font-size: 13px; letter-spacing: .08em; color: var(--muted); margin: 4px 0 10px; }
+#scene-panel section { border-bottom: 1px solid var(--border); padding: 8px 0; }
+#scene-panel h3 { font-size: 12px; margin: 0 0 6px; color: var(--muted); }
+#scene-panel label { font-size: 14px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn-row button { padding: 6px 9px; min-height: 36px; font-size: 13px; }
+#viewport .hint { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3; font-size: 12px; color: var(--muted); background: rgba(0,0,0,.35); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
+#viewport .hint button { pointer-events: auto; min-height: 28px; padding: 2px 8px; font-size: 12px; }
+#btn-scene-settings { position: absolute; top: 44px; right: 8px; z-index: 3; min-height: 36px; font-size: 13px; }
+#scene-settings { position: absolute; top: 84px; right: 8px; z-index: 4; width: 280px; max-width: 90%; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+#empty-state { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; z-index: 1; }
+.toolbar.bottom { top: auto; bottom: 8px; }
+.anim-strip { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+details { margin: 8px 0; }
+details summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+#obj-tree { max-height: 180px; }
+
+/* Animation page layout (anim-layout) — app shell full-viewport, 4 columns,
+   each column scrolls independently; workflow sticks to the bottom of the
+   workspace column. Scoped to body.anim-page / .layout.anim-layout only:
+   every other tool keeps the generic 3-column .layout grid untouched. */
+body.anim-page { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+body.anim-page header.top { flex: none; }
+body.anim-page .layout.anim-layout { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 240px 300px minmax(0, 1fr) 340px; gap: 0; }
+body.anim-page .layout.anim-layout > nav.side,
+body.anim-page .layout.anim-layout > aside.packs,
+body.anim-page .layout.anim-layout > main.workspace,
+body.anim-page .layout.anim-layout > aside.state { min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; }
+body.anim-page .layout.anim-layout #viewport { height: auto; flex: 1 1 320px; min-height: 320px; }
+body.anim-page .layout.anim-layout .workflow-sticky { position: sticky; bottom: 0; z-index: 5; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-top: auto; }
+
+/* Mobile tab bar — hidden on desktop, shown by the media queries below. */
+body.anim-page .mobile-tabbar { display: none; }
+
+@media (max-width: 900px), (max-height: 500px) and (orientation: landscape) {
+  /* v2 — mobile app shell: NO page scroll in either orientation. The header
+     compacts to one horizontally scrollable row; the layout shows ONE panel
+     at a time, switched by the bottom tab bar (Xem / Gói / Trạng thái /
+     Menu); the shown panel scrolls internally. Desktop (wide AND tall)
+     keeps the 4-column shell above untouched. The tab switching itself is
+     js/anim-mobile-tabs.js (body[data-mtab]); the CSS below also shows the
+     Xem tab when JS has not run yet (body starts with data-mtab="view"). */
+  body.anim-page { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+  body.anim-page header.top { flex: none; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; padding: 8px 10px; gap: 8px; }
+  body.anim-page header.top .logo { font-size: 17px; flex: none; }
+  body.anim-page header.top h1 { font-size: 16px; flex: none; margin: 0; }
+  body.anim-page header.top button, body.anim-page header.top .status { flex: none; }
+  body.anim-page header.top button { min-height: 40px; padding: 8px 10px; }
+  body.anim-page #what-box.open { position: fixed; top: 56px; left: 8px; right: 8px; width: auto; z-index: 40; }
+  body.anim-page .layout.anim-layout { flex: 1 1 auto; min-height: 0; display: block; }
+  body.anim-page .layout.anim-layout > nav.side,
+  body.anim-page .layout.anim-layout > aside.packs,
+  body.anim-page .layout.anim-layout > main.workspace,
+  body.anim-page .layout.anim-layout > aside.state { display: none; height: 100%; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; border: 0; }
+  body.anim-page .layout.anim-layout > nav.side { flex-direction: column; }
+  body.anim-page[data-mtab="view"] .layout.anim-layout > main.workspace { display: flex; }
+  body.anim-page[data-mtab="packs"] .layout.anim-layout > aside.packs { display: block; }
+  body.anim-page[data-mtab="state"] .layout.anim-layout > aside.state { display: block; }
+  body.anim-page[data-mtab="nav"] .layout.anim-layout > nav.side { display: flex; }
+  body.anim-page .layout.anim-layout #viewport { flex: none; height: 320px; min-height: 0; }
+  body.anim-page .layout.anim-layout .workflow-sticky { position: sticky; bottom: 0; z-index: 5; margin-top: 0; }
+  body.anim-page .mobile-tabbar { flex: none; display: flex; gap: 4px; padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)); background: var(--panel); border-top: 1px solid var(--border); }
+  body.anim-page .mobile-tabbar button { flex: 1; min-width: 0; min-height: 44px; padding: 6px 4px; font-size: 14px; }
+  body.anim-page .mobile-tabbar button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  body.anim-page #toast { bottom: 72px; }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Landscape phones (844x390, 932x430, ...): same tab system, but the
+     content is 2 columns — the selected side panel + the workspace — so
+     packs/state sit NEXT TO the viewport instead of replacing it. A literal
+     4-column grid was measured out: workspace would be ~350px wide, packs
+     ~200px, state ~230px, and the 9 nav links as vertical pills would need
+     ~310px of the 346px content height. The task allows tab + 2 columns
+     when 4 do not fit; this block is that fallback. */
+  body.anim-page .layout.anim-layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); }
+  body.anim-page .layout.anim-layout > main.workspace { grid-column: 1 / -1; grid-row: 1; }
+  /* The side tabs show TWO panels: the side panel in column 1 AND the
+     workspace in column 2. (display:flex is required here, not just
+     grid-column: the base mobile block hides all four panels and only the
+     selected one is re-shown — without this the workspace stays hidden.) */
+  body.anim-page[data-mtab="packs"] .layout.anim-layout > main.workspace,
+  body.anim-page[data-mtab="state"] .layout.anim-layout > main.workspace,
+  body.anim-page[data-mtab="nav"] .layout.anim-layout > main.workspace { display: flex; grid-column: 2; }
+  body.anim-page[data-mtab="packs"] .layout.anim-layout > aside.packs { grid-column: 1; grid-row: 1; }
+  body.anim-page[data-mtab="state"] .layout.anim-layout > aside.state { grid-column: 1; grid-row: 1; }
+  body.anim-page[data-mtab="nav"] .layout.anim-layout > nav.side { grid-column: 1; grid-row: 1; }
+  body.anim-page .layout.anim-layout #viewport { height: 200px; }
+  body.anim-page header.top { padding: 4px 10px; }
+  body.anim-page header.top button { min-height: 36px; padding: 6px 10px; }
+  body.anim-page .mobile-tabbar button { min-height: 40px; }
+}
+
+/* === AUTO-GEN SUITE: shared progress bar (js/progress-bar.js) ===
+   Scoped under .autogen-progress only — no existing selector is touched.
+   The bar is a normal block inside its panel (full width of the panel),
+   so it is visible at 390px portrait (inside the active tab) and at
+   1919px desktop without covering any button. */
+.autogen-progress { box-sizing: border-box; width: 100%; min-width: 0; margin: 8px 0; padding: 10px 12px; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; }
+.autogen-progress .apb-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.autogen-progress .apb-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--text); }
+.autogen-progress .apb-pct { flex: 0 0 auto; font-size: 14px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
+.autogen-progress .apb-track { height: 10px; margin-top: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.autogen-progress .apb-fill { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #22c55e); border-radius: 999px; transition: width 0.2s ease; }
+.autogen-progress .apb-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.autogen-progress .apb-meta .apb-time { flex: 0 0 auto; }
+.autogen-progress .apb-meta .apb-eta { flex: 1 1 auto; min-width: 0; }
+.autogen-progress .apb-cancel { flex: 0 0 auto; min-height: 32px; padding: 4px 12px; font-size: 13px; background: transparent; border-color: var(--bad); color: var(--bad); }
+.autogen-progress.done .apb-fill { background: var(--ok); }
+.autogen-progress.failed .apb-fill { background: var(--bad); }
+/* BOSS1-AUTOGEN89 (lỗi 8): thanh lỗi phải hiện ĐẦY ĐỦ message — label lúc
+   chạy vẫn ellipsis 1 dòng (không vỡ layout), nhưng khi FAIL thì wrap
+   nhiều dòng thay vì cắt "Cannot read properties..." bằng dấu …. */
+.autogen-progress.failed .apb-label { color: var(--bad); white-space: normal; overflow: visible; text-overflow: clip; }
+.autogen-progress.cancelled .apb-fill { background: var(--warn); }
+.autogen-progress.cancelled .apb-label { color: var(--warn); }
+
+/* === AUTO-GEN SUITE === — report table inside the suite panel only. */
+#autogen-suite-box .ags-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#autogen-suite-box .ags-table td { padding: 3px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+#autogen-suite-box .ags-table td:first-child { color: var(--muted); white-space: nowrap; }
+#autogen-suite-box .ags-table td:last-child { color: var(--text); word-break: break-word; }
