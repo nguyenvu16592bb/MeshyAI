@@ -410,17 +410,27 @@ export async function exportFbx({ model, clips = [], options = {} } = {}) {
   // --- geometry ---
   const posAttr = geo.attributes.position;
   const vertCount = posAttr.count;
-  const indexArr = geo.index ? geo.index.array : null;
-  const triCount = indexArr ? indexArr.length / 3 : vertCount / 3;
+  const indexAttr = geo.index || null;
+  const triCount = indexAttr ? indexAttr.count / 3 : vertCount / 3;
   if (!Number.isInteger(triCount) || triCount <= 0) {
     return { ok: false, reason: 'bad_geometry', message: 'Geometry không phải lưới tam giác — không xuất được FBX.' };
   }
+  // Đọc tọa độ qua getX/getY/getZ — KHÔNG đọc .array trực tiếp: GLB của
+  // Meshy có POSITION bufferView byteStride 8 (VEC3 uint16 + 2 byte đệm)
+  // nên GLTFLoader tạo InterleavedBufferAttribute — .array chứa cả byte
+  // đệm, đọc trực tiếp sẽ xô lệch toàn bộ đỉnh (đo thật 2026-12-07: ngựa
+  // nguaf1 bbox đọc ngược sai max X 125,02 thay vì 33,18; HT3 không
+  // stride nên không lộ). getX/getY/getZ tôn trọng stride + offset.
   const positions = new Float64Array(vertCount * 3);
-  for (let i = 0; i < vertCount * 3; i++) positions[i] = posAttr.array[i] * posScale;
+  for (let v = 0; v < vertCount; v++) {
+    positions[v * 3] = posAttr.getX(v) * posScale;
+    positions[v * 3 + 1] = posAttr.getY(v) * posScale;
+    positions[v * 3 + 2] = posAttr.getZ(v) * posScale;
+  }
   // Index tam giác + pháp tuyến + UV theo polygon-vertex.
   const polyIndex = new Int32Array(triCount * 3);
   const polyCount = triCount * 3;
-  const idxAt = (k) => (indexArr ? indexArr[k] : k);
+  const idxAt = (k) => (indexAttr ? indexAttr.getX(k) : k);
   for (let t = 0; t < triCount; t++) {
     const a = idxAt(t * 3), b = idxAt(t * 3 + 1), c = idxAt(t * 3 + 2);
     polyIndex[t * 3] = a; polyIndex[t * 3 + 1] = b; polyIndex[t * 3 + 2] = ~c; // -c-1: đóng polygon
@@ -441,8 +451,14 @@ export async function exportFbx({ model, clips = [], options = {} } = {}) {
   let uvs = null;
   let uvIndex = null;
   if (uvAttr) {
+    // Đọc qua getX/getY (như position): vừa tôn trọng stride (nếu có),
+    // vừa đổi normalized uint16 về 0..1 — đọc .array trực tiếp sẽ ghi
+    // nguyên giá trị 0..65535 làm UV sai hoàn toàn.
     uvs = new Float64Array(vertCount * 2);
-    for (let i = 0; i < vertCount * 2; i++) uvs[i] = uvAttr.array[i];
+    for (let v = 0; v < vertCount; v++) {
+      uvs[v * 2] = uvAttr.getX(v);
+      uvs[v * 2 + 1] = uvAttr.getY(v);
+    }
     uvIndex = new Int32Array(polyCount);
     for (let k = 0; k < polyCount; k++) uvIndex[k] = idxAt(k);
   }

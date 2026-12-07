@@ -285,8 +285,8 @@
       <section class="mu-phase" aria-label="Assets">
         <h2>Assets</h2>
         <div class="mu-row">
-          <input type="file" id="mu-upload" accept=".glb,.gltf,.fbx,.obj,application/octet-stream" hidden>
-          <button type="button" class="mu-btn mu-btn-primary" id="mu-upload-btn">📂 Upload GLB / FBX / OBJ</button>
+          <input type="file" id="mu-upload" accept=".glb,.gltf,.fbx,.obj,.meshy,application/octet-stream" hidden>
+          <button type="button" class="mu-btn mu-btn-primary" id="mu-upload-btn">📂 Upload GLB / FBX / OBJ / .meshy</button>
           <button type="button" class="mu-btn" id="mu-sample-btn">🧍 Tải nhân vật mẫu (procedural)</button>
           <button type="button" class="mu-btn" id="mu-case-btn">🥋 Tải case Hòa Thượng 3</button>
           <button type="button" class="mu-btn mu-btn-danger" id="mu-clear-model-btn" title="Xóa model khỏi scene, reset mixer, hiện lại màn hình chờ — xong thì upload lại file khác">🗑 Xóa model</button>
@@ -294,6 +294,12 @@
         <p class="mu-note">Nếu hộp chọn file không thấy file .fbx/.obj, chọn “Tất cả file” trong hộp chọn (một số máy Android ẩn file không có MIME chuẩn).</p>
         <p class="mu-note">Có thể kéo-thả file GLB / FBX / OBJ thẳng vào khung viewport. FBX đơn vị cm được tự scale về cao 1,7 m, chân chạm sàn, tự phát clip Idle.</p>
         <p class="mu-note">OBJ: chỉ đọc geometry, không kèm MTL/texture (OBJLoader chỉ đọc hình học).</p>
+        <p class="mu-note">File .meshy (tải từ Meshy — đuôi .glb/.meshy đều nhận, nhận diện bằng magic trong file): trang tự giải mã thành GLB thật rồi nạp như GLB thường (giữ nguyên xương/clip). Chỉ giải mã model do chính bạn tạo trên Meshy. Bộ giải mã tải từ meshy.ai lúc chạy, không lưu gì lên server. <strong>Lưu ý: CDN meshy.ai hiện bị chặn CORS (đã đo thật 2026-12-07) nên giải mã trực tiếp từ GitHub Pages chưa chạy — đường same-origin cần tự host file loader (user quyết sau); tạm thời giải mã local bằng script Node ~/workspace/ngua1/decode.mjs.</strong></p>
+        <div class="mu-row" id="mu-meshy-decoded-row">
+          <button type="button" class="mu-btn" id="mu-meshy-download-glb-btn" disabled>⬇ Tải GLB đã giải mã</button>
+          <button type="button" class="mu-btn" id="mu-meshy-download-fbx-btn" disabled>⬇ Tải FBX đã giải mã</button>
+        </div>
+        <div class="mu-result" id="mu-meshy-download-result">Chưa có file .meshy nào được giải mã — upload file .meshy để bật 2 nút này.</div>
         <p class="mu-note">File gốc không bao giờ bị ghi đè: mọi thao tác sửa đều backup bytes gốc vào bộ nhớ trước (nút Backup / Rollback ở Phase 6).</p>
         <dl class="mu-stat-grid" id="mu-asset-stats">
           <dt>Model</dt><dd id="mu-asset-name">Chưa có model</dd>

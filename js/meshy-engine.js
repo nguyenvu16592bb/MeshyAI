@@ -47,13 +47,14 @@ import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { dedupeFbxEmbeddedFilenames, detectFbxCreator, applyFbxTextureFlipY, auditModelTextures, formatTextureAudit } from './meshy-fbx-texture-fix.js';
 import { fixModelMaterials, formatMaterialFixReport, summarizePixels } from './meshy-material-fix.js';
+import { isMeshyFile, decodeMeshyFile, decodedFileName } from './meshy-meshy-decode.js';
 
 // ---------------------------------------------------------------- hằng số
 export const CASE_URL = '../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb';
 export const CASE_SIZE_BYTES = 1332924; // kích thước thật trên đĩa (đo 2026-12-06)
 export const CASE_NAME = 'hoathuong_rig_anim.glb';
 export const DEFAULT_TARGET_HEIGHT = 1.7; // m — chiều cao chuẩn hóa (case Hòa Thượng 3 cao 1,69–1,7 m)
-export const SUPPORTED_EXTENSIONS = ['.glb', '.gltf', '.fbx', '.obj'];
+export const SUPPORTED_EXTENSIONS = ['.glb', '.gltf', '.fbx', '.obj', '.meshy'];
 export const DRACO_DECODER_PATH = 'https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/';
 
 const clamp01 = (v) => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
@@ -506,10 +507,12 @@ export class MeshyEngine {
     const isCancelled = () => abort.signal.aborted || token !== this._loadToken;
     this._loading = true;
 
-    const name = options.name
+    // name/ext là let: file .meshy sau khi giải mã đổi thành tên GLB đã
+    // giải mã + ext '.glb' để đi đúng luồng parse GLB bên dưới.
+    let name = options.name
       || (typeof input === 'string' ? input.split('/').pop().split('?')[0] : null)
       || input?.name || 'model';
-    const ext = extOf(name);
+    let ext = extOf(name);
     const targetHeight = options.targetHeight ?? this.options.targetHeight;
     const label = name;
     let bytes = null;
@@ -544,6 +547,28 @@ export class MeshyEngine {
         throw Object.assign(new Error('loadModel() cần File, Blob, URL string hoặc ArrayBuffer.'), { code: 'bad_input' });
       }
 
+      // ---- Bước 1b: file .meshy (Đội .MESHY 2026-12-07) — nhận diện bằng
+      // magic 'MESHY.AI' (đuôi file không đáng tin), giải mã thành GLB thật
+      // rồi đi đúng luồng parse GLB bên dưới (giữ nguyên skeleton/clip).
+      // CDN hiện bị CORS chặn (đã đo thật) — decodeMeshyFile báo đúng mã
+      // CORS_BLOCKED + hướng xử lý; same-origin chạy khi có file vendor.
+      let decodedFrom = null;
+      let decodedGlb = null; // giữ local tới sau _clearModel() (bước 3) mới gán vào this
+      if (isMeshyFile(new Uint8Array(bytes))) {
+        this._emitProgress('decode', `Đang giải mã ${label} (.meshy → GLB)`, 0, 100);
+        const glb = await decodeMeshyFile(new Uint8Array(bytes), {
+          signal: abort.signal,
+          onProgress: (p) => this._emitProgress('decode', `${p.label}${p.source ? ` (nguồn: ${p.source === 'cdn' ? 'CDN meshy.ai' : 'same-origin'})` : ''}`, p.pct, 100),
+        });
+        if (isCancelled()) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
+        decodedFrom = name;
+        name = decodedFileName(name);
+        bytes = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
+        ext = '.glb';
+        format = 'GLB';
+        decodedGlb = { bytes, fileName: name, sourceFileName: decodedFrom };
+      }
+
       // ---- Bước 2: parse (đồng bộ — hủy chỉ có hiệu lực trước/sau bước này) ----
       if (isCancelled()) throw Object.assign(new Error('cancelled'), { code: 'cancelled' });
       this._emitProgress('parse', `Đang phân tích ${label}`, null, null);
@@ -553,10 +578,12 @@ export class MeshyEngine {
       // ---- Bước 3: normalize + inspect + đưa vào scene ----
       this._emitProgress('normalize', `Đang chuẩn hóa ${label} (quay mặt +Z, chân y=0, cao ${targetHeight} m)`, null, null);
       this._clearModel();
+      if (decodedGlb) this._decodedGlb = decodedGlb; // _clearModel() vừa xóa bản cũ — gán lại bản mới giải mã
       const info = this._adoptModel(parsed.object, parsed.animations || [], {
         fileName: name, format, source, bytes: bytes.byteLength,
         targetHeight, faceRotationY: options.faceRotationY || 0, fbxFix: parsed.fbxFix || null,
         fbxCreator: parsed.fbxCreator || null, fbxFlipYFixed: parsed.fbxFlipYFixed || 0,
+        decodedFrom,
       });
       this._progressDone(`Đã tải xong ${label}`);
       this._emit('load', info);
@@ -670,6 +697,7 @@ export class MeshyEngine {
     const targetHeight = meta.targetHeight;
     const notes = [];
     // Đội MÀU 2026-12-07: ghi rõ khi đã đổi tên texture nhúng trùng trong FBX.
+    if (meta.decodedFrom) notes.push(`Đã giải mã file .meshy "${meta.decodedFrom}" → GLB ${meta.fileName} bằng bộ giải mã Meshy (giữ nguyên skeleton/clip của file gốc).`);
     if (meta.fbxFix && Array.isArray(meta.fbxFix.renamed)) {
       for (const r of meta.fbxFix.renamed) {
         if (r.to) notes.push(`FBX: texture nhúng trùng tên "${r.from}" -> đổi thành "${r.to}" để không ghi đè nhau (map màu giữ đúng).`);
@@ -1301,12 +1329,24 @@ export class MeshyEngine {
         risks: this._lastMaterialFix.risks.length,
         hasEnvironment: this._lastMaterialFix.hasEnvironment,
       } : null,
+      // File .meshy đã giải mã (Đội .MESHY 2026-12-07).
+      decodedGlb: this._decodedGlb
+        ? { fileName: this._decodedGlb.fileName, sourceFileName: this._decodedGlb.sourceFileName, bytes: this._decodedGlb.bytes?.byteLength ?? null }
+        : null,
     };
+  }
+
+  // GLB đã giải mã từ lần load .meshy gần nhất (để nút tải GLB/FBX dùng) —
+  // null nếu chưa giải mã file nào. Trả bản sao info, không lộ bytes gốc.
+  getDecodedGlb() {
+    if (!this._decodedGlb) return null;
+    return { fileName: this._decodedGlb.fileName, sourceFileName: this._decodedGlb.sourceFileName, bytes: this._decodedGlb.bytes?.byteLength ?? null };
   }
 
   // ---------------------------------------------------------- dọn model
   _clearModel() {
     this.stop();
+    this._decodedGlb = null; // xóa GLB đã giải mã cùng model (Đội .MESHY)
     if (this._textureAuditTimer) { clearInterval(this._textureAuditTimer); this._textureAuditTimer = null; }
     this._textureAudit = null;
     if (this._mixer && this._modelObject) {

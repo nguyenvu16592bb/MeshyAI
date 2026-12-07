@@ -23,6 +23,7 @@ import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { dedupeFbxEmbeddedFilenames, detectFbxCreator, applyFbxTextureFlipY, auditModelTextures, formatTextureAudit } from './meshy-fbx-texture-fix.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { fixModelMaterials, formatMaterialFixReport, summarizePixels } from './meshy-material-fix.js';
+import { isMeshyFile, decodeMeshyFile, decodedFileName, describeMeshyError } from './meshy-meshy-decode.js';
 
 // ---------------------------------------------------------------- hằng số
 export const CASE_URL = '../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb';
@@ -96,6 +97,11 @@ const S = {
   lastMaterialRisks: [], // nguy cơ đen còn lại — hiện tab Material (Đội ĐEN)
   brightnessBoost: 0, // số lần đã tăng sáng (tự động + nút "Tăng sáng")
   lastBrightness: null, // kết quả đo độ sáng vùng nhân vật lần gần nhất
+  // File .meshy đã giải mã (Đội .MESHY 2026-12-07): GLB thật từ bộ giải mã
+  // Meshy — { bytes: ArrayBuffer, fileName: '*_decoded.glb',
+  // sourceFileName, byteLength }. Để nút 'Tải GLB/FBX đã giải mã' tải về.
+  decodedGlb: null,
+  decodeAbort: null, // AbortController của lần giải mã đang chạy (để hủy)
 };
 // Cường độ đèn gốc của ultra (để nút "Tăng sáng" nhân lên khi không có engine).
 const BASE_LIGHT_INTENSITY = { hemi: 1.1, key: 1.6, fill: 0.6, rim: 0.8 };
@@ -271,6 +277,8 @@ function progressDone(msg) {
 }
 function requestCancel() {
   S.cancelRequested = true;
+  // Hủy cả lần giải mã .meshy đang chạy (AbortSignal của decodeMeshyFile).
+  if (S.decodeAbort) { try { S.decodeAbort.abort(); } catch (e) { /* bỏ qua */ } }
   const cancelBtn = $('mu-progress-cancel');
   if (cancelBtn) cancelBtn.disabled = true;
   setStatus('Đã yêu cầu hủy — dừng sau bước hiện tại…');
@@ -724,6 +732,7 @@ function measureState() {
       hasEnvironment: S.lastMaterialFix.hasEnvironment,
     } : null,
     brightness: S.lastBrightness,
+    decodedGlb: S.decodedGlb ? { fileName: S.decodedGlb.fileName, sourceFileName: S.decodedGlb.sourceFileName, bytes: S.decodedGlb.byteLength } : null,
   };
 }
 
@@ -731,6 +740,8 @@ function measureState() {
 // Không đụng bytes gốc/backup — chỉ dọn scene hiện tại.
 function clearModel() {
   clearCharacter();
+  S.decodedGlb = null;
+  refreshDecodedButtons();
   S.fileName = null;
   S.sourceKind = null;
   S.bytes = null;
@@ -795,11 +806,15 @@ async function parseModelBytes(buf, fileName, token) {
 // ---------------------------------------------------------------- loadFile
 async function loadFile(file) {
   if (!file) { setStatus('Chưa chọn file nào.'); return { ok: false, reason: 'no_file' }; }
-  if (!/\.(glb|gltf|fbx|obj)$/i.test(file.name)) {
-    fail(`Không nhập được ${file.name} — chỉ nhận file .glb, .gltf, .fbx, .obj.`);
+  if (!/\.(glb|gltf|fbx|obj|meshy)$/i.test(file.name)) {
+    fail(`Không nhập được ${file.name} — chỉ nhận file .glb, .gltf, .fbx, .obj, .meshy (file mã hóa của Meshy — nhận diện bằng magic, đuôi .glb cũng nhận nếu trong file là .meshy).`);
     return { ok: false, reason: 'bad_format' };
   }
   const token = ++S.loadToken;
+  // File mới: xóa GLB đã giải mã của lần trước (nhánh .meshy bên dưới sẽ
+  // đặt lại nếu file mới cũng là .meshy) để nút tải không trỏ nhầm file cũ.
+  S.decodedGlb = null;
+  refreshDecodedButtons();
   backupCurrent('trước khi tải file mới');
   setPhase('Queued', `Đã xếp hàng: ${file.name}`);
   log(`Xếp hàng tải file ${file.name} (${fmtBytes(file.size)}).`);
@@ -841,11 +856,58 @@ async function loadFile(file) {
     hideProgress();
     return { ok: false, reason: 'cancelled' };
   }
-  progressSet(file.size, file.size, `Đang phân tích ${file.name}`);
-  setPhase('Processing', `Đang phân tích ${file.name}`);
+  // ---- Nhánh .meshy (Đội .MESHY 2026-12-07): nhận diện bằng magic 8 byte
+  // 'MESHY.AI' (đuôi file không đáng tin) rồi giải mã thành GLB thật bằng
+  // bộ giải mã của Meshy, sau đó đi đúng luồng nạp GLB sẵn có bên dưới
+  // (parseModelBytes -> adoptModel: normalize 1,7 m, texture, material-fix,
+  // rig, clip) nên xương/clip được giữ nguyên như file GLB thường.
+  let parseName = file.name;
+  let decodedFromMeshy = false;
+  if (isMeshyFile(new Uint8Array(buf))) {
+    decodedFromMeshy = true;
+    const abort = new AbortController();
+    S.decodeAbort = abort;
+    setPhase('Processing', `Đang giải mã ${file.name} (.meshy → GLB)`);
+    progressStart(`Đang giải mã ${file.name}`, 100);
+    try {
+      const glb = await decodeMeshyFile(new Uint8Array(buf), {
+        signal: abort.signal,
+        onProgress: (p) => {
+          if (!isCancelled(token)) progressSet(p.pct, 100, `${p.label}${p.source ? ` (nguồn: ${p.source === 'cdn' ? 'CDN meshy.ai' : 'same-origin'})` : ''}`);
+        },
+      });
+      const decName = decodedFileName(file.name);
+      const decBuf = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength);
+      S.decodedGlb = { bytes: decBuf, fileName: decName, sourceFileName: file.name, byteLength: decBuf.byteLength };
+      buf = decBuf;
+      parseName = decName;
+      log(`Đã giải mã ${file.name} → ${decName} (${fmtBytes(decBuf.byteLength)}, GLB thật, magic glTF, version 2).`);
+      refreshDecodedButtons();
+    } catch (err) {
+      S.decodeAbort = null;
+      if ((err && err.code === 'ABORTED') || S.cancelRequested) {
+        setPhase('Cancelled', `Đã hủy khi đang giải mã ${file.name}.`);
+        log(`Đã hủy giải mã ${file.name}.`);
+        hideProgress();
+        return { ok: false, reason: 'cancelled' };
+      }
+      const d = describeMeshyError(err);
+      log(`Giải mã .meshy thất bại [${d.code}]: ${d.remedy}`);
+      fail(d.title, err);
+      return { ok: false, reason: d.code, error: err };
+    }
+    S.decodeAbort = null;
+    if (isCancelled(token)) {
+      setPhase('Cancelled', 'Đã hủy sau khi giải mã.');
+      hideProgress();
+      return { ok: false, reason: 'cancelled' };
+    }
+  }
+  progressSet(file.size, file.size, `Đang phân tích ${parseName}`);
+  setPhase('Processing', `Đang phân tích ${parseName}`);
   let parsed;
   try {
-    parsed = await parseModelBytes(buf, file.name, token);
+    parsed = await parseModelBytes(buf, parseName, token);
   } catch (err) {
     if (err.code === 'cancelled' || S.cancelRequested) {
       setPhase('Cancelled', 'Đã hủy khi đang phân tích file.');
@@ -862,11 +924,112 @@ async function loadFile(file) {
     return { ok: false, reason: 'cancelled' };
   }
   clearCharacter();
-  const st = adoptModel(parsed.object, parsed.animations, file.name, 'file', buf);
-  reportTexturesAsync(parsed.object, file.name);
-  progressDone(`Đã tải xong ${file.name}`);
-  setPhase('Completed', `${file.name} — cao ${st.heightM.toFixed(2)} m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}`);
+  const st = adoptModel(parsed.object, parsed.animations, parseName, 'file', buf);
+  reportTexturesAsync(parsed.object, parseName);
+  progressDone(`Đã tải xong ${parseName}`);
+  setPhase('Completed', `${parseName} — cao ${st.heightM.toFixed(2)} m · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip${st.currentClip ? ` · đang phát "${st.currentClip}"` : ''}${decodedFromMeshy ? ` · đã giải mã từ ${file.name} — bấm "Tải GLB/FBX đã giải mã" ở tab Assets để tải file.` : ''}`);
   return { ok: true, state: st };
+}
+
+// ---------------------------------------------------------------- file .meshy đã giải mã: tải về
+// Ghi kết quả tải GLB/FBX đã giải mã ra #mu-meshy-download-result (tab Assets).
+function setDecodedResult(html) {
+  const el = $('mu-meshy-download-result');
+  if (el) el.innerHTML = html;
+}
+// Bật/tắt 2 nút tải theo S.decodedGlb (có file đã giải mã mới bật).
+function refreshDecodedButtons() {
+  const d = S.decodedGlb;
+  const glbBtn = $('mu-meshy-download-glb-btn');
+  const fbxBtn = $('mu-meshy-download-fbx-btn');
+  if (glbBtn) {
+    glbBtn.disabled = !d;
+    glbBtn.title = d ? `Tải ${d.fileName} (${fmtBytes(d.byteLength)}) — GLB thật từ bộ giải mã Meshy` : 'Chưa có file .meshy nào được giải mã';
+  }
+  if (fbxBtn) {
+    fbxBtn.disabled = !d;
+    fbxBtn.title = d ? `Chuyển ${d.fileName} → FBX 7.4 (giữ skin + clip + texture nhúng)` : 'Chưa có file .meshy nào được giải mã';
+  }
+  if (!d) setDecodedResult('Chưa có file .meshy nào được giải mã — upload file .meshy để bật 2 nút này.');
+  else setDecodedResult(`Đã giải mã: <strong>${d.fileName}</strong> (${fmtBytes(d.byteLength)}) từ ${d.sourceFileName} — bấm 1 trong 2 nút trên để tải về.`);
+}
+function getDecodedGlb() {
+  if (!S.decodedGlb) return null;
+  return { fileName: S.decodedGlb.fileName, sourceFileName: S.decodedGlb.sourceFileName, bytes: S.decodedGlb.byteLength };
+}
+function downloadBlobLocal(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+// Tải GLB đã giải mã: bytes gốc từ bộ giải mã, không qua exporter nên giữ
+// nguyên 100% skin + animation + texture của file gốc.
+function downloadDecodedGlb() {
+  const d = S.decodedGlb;
+  if (!d) {
+    setDecodedResult('❌ Chưa có file .meshy nào được giải mã — upload file .meshy trước.');
+    setStatus('Chưa có file .meshy nào được giải mã.');
+    return { ok: false, reason: 'no_decoded_glb' };
+  }
+  const blob = new Blob([d.bytes], { type: 'model/gltf-binary' });
+  downloadBlobLocal(blob, d.fileName);
+  setDecodedResult(`⬇ Đã tải <strong>${d.fileName}</strong> (${fmtBytes(d.byteLength)}) — GLB thật từ bộ giải mã Meshy (giữ nguyên skin + animation + texture).`);
+  log(`Đã tải GLB đã giải mã ${d.fileName} (${fmtBytes(d.byteLength)}).`);
+  return { ok: true, filename: d.fileName, bytes: d.byteLength };
+}
+// Tải FBX đã giải mã: xuất từ model đang mở trong scene bằng bộ xuất FBX
+// 7.4 sẵn có của trang (js/meshy-fbx-export.js — exportFbx): giữ Skin /
+// Cluster / BindPose + AnimStack cho từng clip (clipScope 'all'), texture
+// nhúng re-encode PNG từ texture đã decode trong scene. Model tĩnh
+// (0 xương 0 clip, vd ngựa/quái Meshy) vẫn xuất được — không xương thì
+// không có skin, không clip thì không có AnimStack, file vẫn hợp lệ
+// (validateFbx đọc ngược kiểm lại trước khi báo xong).
+async function downloadDecodedFbx() {
+  const d = S.decodedGlb;
+  if (!d) {
+    setDecodedResult('❌ Chưa có file .meshy nào được giải mã — upload file .meshy trước.');
+    setStatus('Chưa có file .meshy nào được giải mã.');
+    return { ok: false, reason: 'no_decoded_glb' };
+  }
+  if (!S.loaded || !charGroup || !charGroup.children.length) {
+    setDecodedResult('❌ Model đã giải mã không còn trong scene (đã bấm "Xóa model") — upload lại file .meshy rồi bấm tải FBX.');
+    return { ok: false, reason: 'no_model' };
+  }
+  // Đếm mesh: bộ xuất FBX của trang chỉ xuất mesh đầu tiên — báo rõ nếu
+  // model có nhiều mesh để không tưởng là đủ.
+  let meshCount = 0;
+  charGroup.traverse((o) => { if ((o.isMesh || o.isSkinnedMesh) && o.geometry?.attributes?.position) meshCount++; });
+  setDecodedResult(`⏳ Đang xuất FBX 7.4 từ ${d.fileName}… (ghi geometry + skin + ${S.clips.length} clip, rồi đọc ngược để kiểm).`);
+  setStatus(`Đang xuất FBX 7.4 từ ${d.fileName}…`);
+  try {
+    const { exportFbx, validateFbx } = await import('./meshy-fbx-export.js');
+    const res = await exportFbx({
+      model: charGroup,
+      clips: S.clips.slice(),
+      options: { clipScope: 'all', embedTextures: true, keepSkin: true, unit: 'cm', mixamoNames: true },
+    });
+    if (!res.ok) {
+      setDecodedResult(`❌ Không xuất được FBX từ file đã giải mã: ${res.message || res.reason}`);
+      log(`Xuất FBX đã giải mã thất bại: ${res.message || res.reason}`);
+      return { ok: false, reason: res.reason || 'fbx_error', message: res.message };
+    }
+    const st = res.stats;
+    downloadBlobLocal(res.blob, res.filename);
+    const val = await validateFbx(res.buffer, st);
+    const rows = val.checks.map((c) => `${c.pass ? '✓' : '✗'} ${c.label}: kỳ vọng ${c.expected} → đọc lại ${c.actual}`).join('<br>');
+    setDecodedResult(`<b class="${val.ok ? 'mu-ok' : 'mu-bad'}">FBX round-trip: ${val.ok ? 'PASS' : 'FAIL'}</b> — ${res.filename} (${fmtBytes(st.bytes)}) · ${st.verts.toLocaleString('vi-VN')} đỉnh · ${st.tris.toLocaleString('vi-VN')} tris · ${st.bones} xương · ${st.clusters} cluster · ${st.clips.length} clip (${st.clips.map((c) => c.name).join(', ') || 'không có clip'}) · texture nhúng ${st.texturesEmbedded}/${st.texturesTotal} · đơn vị ${st.unit} · Y-up · từ ${d.fileName}.<br>${rows}${meshCount > 1 ? `<br>⚠ Model có ${meshCount} mesh — bộ xuất FBX của trang chỉ xuất mesh đầu tiên.` : ''}${st.multiMaterial ? '<br>⚠ Model có nhiều material — chỉ xuất material đầu tiên.' : ''}`);
+    log(`Đã tải FBX đã giải mã ${res.filename} (${fmtBytes(st.bytes)}) — round-trip ${val.ok ? 'PASS' : 'FAIL'} (${st.bones} xương, ${st.clips.length} clip, texture ${st.texturesEmbedded}/${st.texturesTotal}).`);
+    return { ok: true, filename: res.filename, bytes: st.bytes, stats: st, validation: val };
+  } catch (e) {
+    setDecodedResult(`❌ Xuất FBX lỗi: ${e && e.message ? e.message : e}`);
+    log(`Xuất FBX đã giải mã lỗi: ${e && e.message ? e.message : e}`);
+    return { ok: false, reason: 'fbx_error', error: e };
+  }
 }
 
 // ---------------------------------------------------------------- loadSample
@@ -1492,6 +1655,12 @@ function wireButtons() {
       else setStatus('Không nhận được file từ thao tác kéo-thả — thử bấm nút Upload.');
     });
   }
+  // Nút tải file .meshy đã giải mã (Đội .MESHY 2026-12-07): GLB bytes gốc
+  // + FBX 7.4 xuất từ model đang mở (giữ skin/clip/texture). Disabled
+  // cho tới khi giải mã xong 1 file (refreshDecodedButtons).
+  $('mu-meshy-download-glb-btn')?.addEventListener('click', () => { downloadDecodedGlb(); });
+  $('mu-meshy-download-fbx-btn')?.addEventListener('click', () => { void downloadDecodedFbx(); });
+  refreshDecodedButtons();
   // Nút "Xóa model / Nạp lại" (sửa 2026-12-06, P1): xóa model khỏi scene,
   // reset mixer, hiện lại fallback; xong thì upload lại file khác như thường.
   $('mu-clear-model-btn')?.addEventListener('click', () => { clearModel(); });
@@ -1558,6 +1727,11 @@ const MeshyUltra = {
   rollback,
   getState,
   cancel: requestCancel,
+  // File .meshy đã giải mã (Đội .MESHY 2026-12-07): xem + tải GLB/FBX.
+  getDecodedGlb,
+  downloadDecodedGlb,
+  downloadDecodedFbx,
+  refreshDecodedButtons,
   setPhaseState,
   toggleFullscreen,
   setCameraView,
