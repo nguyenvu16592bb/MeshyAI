@@ -165,7 +165,7 @@ function fail(msg, err) {
   log(`Lỗi: ${msg}${err ? ` (${err.message || err})` : ''}`);
   if (err) console.error('[MeshyUltra]', msg, err);
   showViewportToast(msg);
-  hideProgress(true); // lỗi: GIỮ thanh tiến độ hiện để còn đọc được (không tự ẩn sau 4 s)
+  resetProgress(); // lỗi: reset tiến độ về 0 + ẩn hẳn thanh + ẩn nút Hủy (Đội B 2026-12-07: trước đây giữ thanh ở % dở 5%/65% kèm nút Hủy còn hiện sau lỗi decode — lỗi cosmetic đã báo; thông báo lỗi vẫn hiện ở #mu-status + log + toast viewport)
 }
 // Toast lỗi ngay tại viewport (mobile: #mu-status ở header có thể khuất sau
 // khi cuộn; toast nổi trên viewport thì thấy ngay). Tự ẩn sau 8 s.
@@ -260,6 +260,36 @@ function hideProgress(keepVisible = false) {
     // Ẩn sau 4 giây để người dùng kịp đọc "100% — xong", theo meshy-pipeline.js.
     progressHideTimer = setTimeout(() => { if (!S.progress && bar) bar.style.display = 'none'; }, 4000);
   }
+}
+// Reset tiến độ về 0 + ẩn hẳn thanh tiến độ + ẩn/vô hiệu nút Hủy — dùng
+// sau MỌI lỗi load/decode (qua fail()) và sau khi hủy (ABORTED/cancelled).
+// Đội B, 2026-12-07: thay cho hideProgress(true) (giữ thanh ở % dở) và
+// hideProgress() trễ 4 s (thanh kẹt ở 5%/65%/100% + nút Hủy còn hiện trong
+// 4 s sau khi hủy). Idempotent: gọi được cả khi chưa từng progressStart
+// (vd lỗi sai định dạng trước khi đọc file); progressStart lần sau tự hiện
+// lại thanh + bật lại nút Hủy. Không động vào #mu-status/log/toast —
+// thông báo lỗi vẫn hiện đủ ở đó (giữ nguyên mọi mã lỗi).
+function resetProgress() {
+  progressStopTimer();
+  S.progress = null;
+  const bar = $('mu-progress');
+  if (bar) bar.style.display = 'none';
+  const pctEl = $('mu-progress-pct');
+  if (pctEl) pctEl.textContent = '0%';
+  const labelEl = $('mu-progress-label');
+  if (labelEl) labelEl.textContent = '0% — chưa chạy.';
+  const fillEl = $('mu-progress-fill');
+  if (fillEl) fillEl.style.width = '0%';
+  // Thanh tiến độ của Đội A: #mu-progress-bar là fill (width % + aria-valuenow).
+  const barA = $('mu-progress-bar');
+  if (barA) {
+    barA.style.width = '0%';
+    barA.setAttribute('aria-valuenow', '0');
+  }
+  const timeEl = $('mu-progress-time');
+  if (timeEl) timeEl.textContent = '';
+  const cancelBtn = $('mu-progress-cancel');
+  if (cancelBtn) cancelBtn.disabled = true;
 }
 function progressDone(msg) {
   const pctEl = $('mu-progress-pct');
@@ -844,7 +874,7 @@ async function loadFile(file) {
     if (err.code === 'cancelled' || S.cancelRequested) {
       setPhase('Cancelled', 'Đã hủy khi đang đọc file.');
       log(`Đã hủy tải ${file.name} ở bước đọc file.`);
-      hideProgress();
+      resetProgress();
       return { ok: false, reason: 'cancelled' };
     }
     fail(`Không đọc được file ${file.name}.`, err);
@@ -853,7 +883,7 @@ async function loadFile(file) {
   if (isCancelled(token)) {
     setPhase('Cancelled', 'Đã hủy trước khi parse.');
     log(`Đã hủy tải ${file.name} trước bước parse.`);
-    hideProgress();
+    resetProgress();
     return { ok: false, reason: 'cancelled' };
   }
   // ---- Nhánh .meshy (Đội .MESHY 2026-12-07): nhận diện bằng magic 8 byte
@@ -888,7 +918,7 @@ async function loadFile(file) {
       if ((err && err.code === 'ABORTED') || S.cancelRequested) {
         setPhase('Cancelled', `Đã hủy khi đang giải mã ${file.name}.`);
         log(`Đã hủy giải mã ${file.name}.`);
-        hideProgress();
+        resetProgress();
         return { ok: false, reason: 'cancelled' };
       }
       const d = describeMeshyError(err);
@@ -899,7 +929,7 @@ async function loadFile(file) {
     S.decodeAbort = null;
     if (isCancelled(token)) {
       setPhase('Cancelled', 'Đã hủy sau khi giải mã.');
-      hideProgress();
+      resetProgress();
       return { ok: false, reason: 'cancelled' };
     }
   }
@@ -912,7 +942,7 @@ async function loadFile(file) {
     if (err.code === 'cancelled' || S.cancelRequested) {
       setPhase('Cancelled', 'Đã hủy khi đang phân tích file.');
       log(`Đã hủy tải ${file.name} ở bước phân tích.`);
-      hideProgress();
+      resetProgress();
       return { ok: false, reason: 'cancelled' };
     }
     fail(`Không phân tích được ${file.name} — file có thể hỏng hoặc dùng nén không hỗ trợ (KTX2 chưa hỗ trợ).`, err);
@@ -920,7 +950,7 @@ async function loadFile(file) {
   }
   if (isCancelled(token)) {
     setPhase('Cancelled', 'Đã hủy trước khi đưa vào scene.');
-    hideProgress();
+    resetProgress();
     return { ok: false, reason: 'cancelled' };
   }
   clearCharacter();
@@ -985,7 +1015,8 @@ function downloadDecodedGlb() {
 // Tải FBX đã giải mã: xuất từ model đang mở trong scene bằng bộ xuất FBX
 // 7.4 sẵn có của trang (js/meshy-fbx-export.js — exportFbx): giữ Skin /
 // Cluster / BindPose + AnimStack cho từng clip (clipScope 'all'), texture
-// nhúng re-encode PNG từ texture đã decode trong scene. Model tĩnh
+// nhúng re-encode từ texture đã decode trong scene — ảnh màu JPEG q90,
+// normal map giữ PNG (Đội B 2026-12-07, xem textureImageBytes). Model tĩnh
 // (0 xương 0 clip, vd ngựa/quái Meshy) vẫn xuất được — không xương thì
 // không có skin, không clip thì không có AnimStack, file vẫn hợp lệ
 // (validateFbx đọc ngược kiểm lại trước khi báo xong).
@@ -1134,7 +1165,7 @@ async function loadSample() {
     clearCharacter();
     if (isCancelled(token)) {
       setPhase('Cancelled', 'Đã hủy khi đang tạo mẫu.');
-      hideProgress();
+      resetProgress();
       return { ok: false, reason: 'cancelled' };
     }
     const g = buildSampleGroup();
@@ -1219,7 +1250,7 @@ async function loadCase(caseId = 'hoathuong3') {
     if (err.code === 'cancelled' || S.cancelRequested) {
       setPhase('Cancelled', `Đã hủy khi đang tải case ${caseName}.`);
       log(`Đã hủy tải case ${caseName}.`);
-      hideProgress();
+      resetProgress();
       return { ok: false, reason: 'cancelled' };
     }
     fail(`Không tải được case ${caseName} (${caseUrl}). File case chỉ chạy local (assets/meshy-case-*/), không đi kèm bản text-only trên GitHub Pages — tải file .glb về máy rồi dùng nút Upload file.`, err);
@@ -1227,7 +1258,7 @@ async function loadCase(caseId = 'hoathuong3') {
   }
   if (isCancelled(token)) {
     setPhase('Cancelled', 'Đã hủy trước khi phân tích case.');
-    hideProgress();
+    resetProgress();
     return { ok: false, reason: 'cancelled' };
   }
   progressSet(caseSize, caseSize, `Đang phân tích case ${caseName}`);
@@ -1238,7 +1269,7 @@ async function loadCase(caseId = 'hoathuong3') {
   } catch (err) {
     if (err.code === 'cancelled' || S.cancelRequested) {
       setPhase('Cancelled', 'Đã hủy khi đang phân tích case.');
-      hideProgress();
+      resetProgress();
       return { ok: false, reason: 'cancelled' };
     }
     fail(`Không phân tích được file case ${caseName}.`, err);
@@ -1246,7 +1277,7 @@ async function loadCase(caseId = 'hoathuong3') {
   }
   if (isCancelled(token)) {
     setPhase('Cancelled', 'Đã hủy trước khi đưa case vào scene.');
-    hideProgress();
+    resetProgress();
     return { ok: false, reason: 'cancelled' };
   }
   clearCharacter();

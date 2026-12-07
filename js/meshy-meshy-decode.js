@@ -16,17 +16,31 @@
 // Positive control same-origin thì PASS hoàn toàn: authorize true, decode
 // nguaf1 ra GLB 1.775.884 B khớp 100% file Node (SHA-256 khớp), tổng ~1,4 s.
 //
-// VÌ VẬY nguồn loader CẤU HÌNH ĐƯỢC — chỉ đổi 1 hằng số
-// MESHY_DECODE_CONFIG.loaderSource ('auto' | 'cdn' | 'same-origin'), không
-// sửa lại logic giải mã:
-//   - 'auto' (mặc định): thử CDN trước, fail thì thử same-origin.
-//   - 'cdn': chỉ thử https://www.meshy.ai/pt-BR/resource/decrypt/ (HIỆN BỊ
-//     CORS CHẶN — fail sẽ báo đúng mã CORS_BLOCKED + hướng xử lý).
-//   - 'same-origin': chỉ dùng file mesh_loader.js + mesh_loader.wasm đặt
-//     cùng thư mục js/vendor/meshy-decoder/ (KHÔNG có trong repo — user tự
-//     host mới có; wasm base64 text ~654 KB để giữ quy tắc chỉ đẩy text,
-//     quyết định để user quyết sau — KHÔNG tự copy vào repo).
+// TỰ HOST — ĐÃ LÀM (đội tự-host, 2026-12-07): loader đã có TRONG REPO,
+// cùng thư mục js/ với file này, dạng text (giữ quy tắc chỉ đẩy text,
+// KHÔNG có file .wasm nhị phân nào):
+//   - js/meshy-loader.js (88.792 B): mesh_loader.js gốc của Meshy, giữ
+//     nguyên code (chỉ thêm header ghi nguồn); export default Module.
+//   - js/meshy-loader-wasm.b64.js (664.128 B): mesh_loader.wasm
+//     (490.787 B, md5 176d012b00b9a1d5f962dedafdd6d7e3) encode base64.
+//   Cách nạp wasm: decode base64 -> Uint8Array -> Module({ wasmBinary })
+//   (đã đọc code loader: Module["wasmBinary"] được đọc vào biến wasmBinary;
+//   instantiateAsync bỏ qua instantiateStreaming khi có binary;
+//   getBinarySync trả thẳng wasmBinary — KHÔNG fetch mesh_loader.wasm nữa).
+// Vì vậy nguồn loader MẶC ĐỊNH là 'same-origin' và chạy được trên GitHub
+// Pages. CDN chỉ còn làm fallback chẩn đoán trong 'auto' (CDN đã đo thật
+// là luôn fail CORS — giữ lại để khi file tự host thiếu, trang vẫn báo
+// đúng mã CORS_BLOCKED + hướng giải mã local, thay vì lỗi chung chung).
 // Ghi đè nhanh khi kiểm thử: ?meshy-loader=cdn|same-origin|auto trên URL.
+//
+// GIẤY PHÉP — ĐỌC KỸ (xem thêm đầu js/meshy-loader.js + README.md):
+// loader là code của Meshy, KHÔNG phải code repo này. Chỉ dùng để giải mã
+// model do CHÍNH USER tạo trên Meshy; trang chỉ giải mã trong trình duyệt
+// của user, không gửi file đi đâu, không lưu gì lên server. Meshy không
+// công bố giấy phép cho phép tự host/redistribute loader — việc tự host
+// có thể vi phạm điều khoản của Meshy (tồn đọng, user đã biết khi quyết
+// làm vòng này). Nếu Meshy yêu cầu gỡ: xóa js/meshy-loader*.js + trả
+// MESHY_DECODE_CONFIG.loaderSource về 'cdn' là xong.
 //
 // Lỗi phân loại bằng mã (xem MESHY_ERROR_MESSAGES + describeMeshyError):
 // CORS_BLOCKED, CDN_LOAD_FAILED, LOCAL_LOADER_MISSING, WASM_LOAD_FAILED,
@@ -37,17 +51,26 @@ export const MESHY_CDN_LOADER_URL = `${MESHY_CDN_BASE}mesh_loader.js`;
 export const MESHY_HOSTNAME = 'www.meshy.ai';
 export const MESHY_MAGIC = 'MESHY.AI';
 export const MESHY_MAGIC_BYTES = [0x4d, 0x45, 0x53, 0x48, 0x59, 0x2e, 0x41, 0x49]; // 'MESHY.AI'
-// Thư mục vendor same-origin, tương đối từ file này (js/) — tức là
-// js/vendor/meshy-decoder/mesh_loader.js + mesh_loader.wasm.
-export const MESHY_LOCAL_DIR = 'vendor/meshy-decoder/';
+// Loader tự host trong repo (đội tự-host 2026-12-07): file JS của Meshy +
+// wasm nhúng base64 — cùng thư mục js/ với file này, KHÔNG cần thư mục
+// vendor riêng, KHÔNG cần file .wasm nhị phân (xem ghi chú đầu file).
+export const MESHY_LOCAL_LOADER = 'meshy-loader.js';
+export const MESHY_LOCAL_WASM_B64 = 'meshy-loader-wasm.b64.js';
 
 // ---------------------------------------------------------------------------
 // CẤU HÌNH — ĐỔI 1 HẰNG NÀY ĐỂ CHỌN NGUỒN LOADER (không sửa logic giải mã).
 // ---------------------------------------------------------------------------
 export const MESHY_DECODE_CONFIG = {
-  loaderSource: 'auto', // 'auto' | 'cdn' | 'same-origin'
+  // 'same-origin' là mặc định: loader tự host trong repo (js/meshy-loader.js
+  // + wasm base64) — chạy được trên GitHub Pages, không chạm CDN.
+  // 'auto': thử same-origin TRƯỚC, CDN chỉ làm fallback chẩn đoán (CDN đã
+  // đo thật là luôn fail CORS — xem ghi chú đầu file).
+  // 'cdn': chỉ thử https://www.meshy.ai/pt-BR/resource/decrypt/ (HIỆN BỊ
+  // CORS CHẶN — fail sẽ báo đúng mã CORS_BLOCKED + hướng xử lý).
+  loaderSource: 'same-origin', // 'same-origin' | 'auto' | 'cdn'
   cdnBase: MESHY_CDN_BASE,
-  localDir: MESHY_LOCAL_DIR,
+  localLoader: MESHY_LOCAL_LOADER,
+  localWasmB64: MESHY_LOCAL_WASM_B64,
 };
 
 export const MESHY_LOADER_SOURCES = ['auto', 'cdn', 'same-origin'];
@@ -68,7 +91,7 @@ export class MeshyDecodeError extends Error {
 export const MESHY_ERROR_MESSAGES = {
   CORS_BLOCKED: {
     title: 'Không tải được bộ giải mã từ meshy.ai — trình duyệt chặn (CORS).',
-    remedy: 'Máy chủ meshy.ai không gửi header CORS nên trang GitHub Pages không tải được mesh_loader.js/.wasm (đã đo thật 2026-12-07: fetch/dynamic import đều "Failed to fetch", preflight OPTIONS 405). Kiểm tra mạng rồi bấm tải lại; nếu vẫn lỗi, giải mã local bằng script Node ~/workspace/ngua1/decode.mjs, hoặc tự host file loader same-origin (quyết định của user — chưa bật).',
+    remedy: 'Máy chủ meshy.ai không gửi header CORS nên trang GitHub Pages không tải được mesh_loader.js/.wasm (đã đo thật 2026-12-07: fetch/dynamic import đều "Failed to fetch", preflight OPTIONS 405). Trang đã tự host loader trong repo (js/meshy-loader.js + wasm base64) nên bình thường không chạm CDN — lỗi này nghĩa là trang đã rơi về CDN vì file tự host thiếu/hỏng: kiểm tra 2 file loader còn trong repo không, rồi tải lại trang; nếu vẫn lỗi, giải mã local bằng script Node ~/workspace/ngua1/decode.mjs.',
   },
   CDN_LOAD_FAILED: {
     title: 'Không tải được bộ giải mã từ CDN meshy.ai.',
@@ -76,11 +99,11 @@ export const MESHY_ERROR_MESSAGES = {
   },
   LOCAL_LOADER_MISSING: {
     title: 'Chưa có file loader same-origin trên máy chủ này.',
-    remedy: 'Đặt mesh_loader.js + mesh_loader.wasm vào js/vendor/meshy-decoder/ (tự host — user quyết sau) rồi tải lại trang; hoặc giải mã local bằng script Node ~/workspace/ngua1/decode.mjs.',
+    remedy: 'File js/meshy-loader.js (loader của Meshy) hoặc js/meshy-loader-wasm.b64.js (wasm dạng base64) thiếu trên máy chủ — kiểm tra 2 file còn trong repo/deploy không rồi tải lại trang; hoặc giải mã local bằng script Node ~/workspace/ngua1/decode.mjs.',
   },
   WASM_LOAD_FAILED: {
-    title: 'Không tải được file mesh_loader.wasm của bộ giải mã.',
-    remedy: 'Nếu đang dùng CDN thì đây cũng là lỗi CORS (wasm bị chặn như file JS) — xem mã CORS_BLOCKED. Nếu dùng same-origin, kiểm tra file mesh_loader.wasm có trên máy chủ không (cùng thư mục với mesh_loader.js).',
+    title: 'Không tải được wasm của bộ giải mã.',
+    remedy: 'Wasm nằm trong js/meshy-loader-wasm.b64.js dạng base64 (không còn file mesh_loader.wasm riêng) — kiểm tra file đó còn đủ trong repo/deploy không rồi tải lại trang. Nếu đang dùng CDN thì đây cũng là lỗi CORS (wasm bị chặn như file JS) — xem mã CORS_BLOCKED.',
   },
   AUTH_FAILED: {
     title: 'Bộ giải mã từ chối xác thực (authorize thất bại).',
@@ -231,10 +254,39 @@ export function resolveMeshyLoaderSource(explicit) {
 }
 
 function localLoaderUrl() {
-  return new URL(MESHY_DECODE_CONFIG.localDir + 'mesh_loader.js', import.meta.url).href;
+  return new URL(MESHY_DECODE_CONFIG.localLoader, import.meta.url).href;
 }
 function localBaseUrl() {
-  return new URL(MESHY_DECODE_CONFIG.localDir, import.meta.url).href;
+  return new URL('./', import.meta.url).href;
+}
+
+// base64 -> Uint8Array (dùng atob: có sẵn ở browser + Node 16+).
+// Chuỗi base64 trong file .b64.js có ngắt dòng — strip whitespace trước.
+export function base64ToUint8(b64) {
+  const clean = String(b64 || '').replace(/\s+/g, '');
+  const bin = atob(clean);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// Tải wasm của loader từ file base64 tự host trong repo (KHÔNG fetch file
+// .wasm riêng). Trả Uint8Array — truyền vào Module({ wasmBinary }) thì
+// Emscripten dùng thẳng bytes này, KHÔNG fetch mesh_loader.wasm nữa
+// (đã đọc code loader: getBinarySync trả wasmBinary khi file khớp
+// wasmBinaryFile; instantiateAsync bỏ qua instantiateStreaming khi có
+// binary). importWasmB64: tiêm để test (mặc định dynamic import theo URL).
+export async function loadLocalWasmBinary({ importWasmB64 } = {}) {
+  const doImport = typeof importWasmB64 === 'function'
+    ? importWasmB64
+    : (url) => import(url);
+  const url = new URL(MESHY_DECODE_CONFIG.localWasmB64, import.meta.url).href;
+  const loaded = await doImport(url);
+  const b64 = loaded && loaded.MESHY_LOADER_WASM_BASE64;
+  if (typeof b64 !== 'string' || b64.length === 0) {
+    throw new Error('js/meshy-loader-wasm.b64.js không export chuỗi MESHY_LOADER_WASM_BASE64.');
+  }
+  return base64ToUint8(b64);
 }
 
 function isSameOriginUrl(url) {
@@ -257,7 +309,7 @@ function throwIfAborted(signal) {
 
 // Phân loại lỗi tải file loader JS: cross-origin + lỗi fetch kiểu
 // TypeError 'Failed to fetch' = CORS (đã đo thật: meshy.ai không gửi ACAO);
-// same-origin + lỗi fetch = file vendor chưa có trên máy chủ.
+// same-origin + lỗi fetch = file loader tự host chưa có trên máy chủ.
 function classifyLoaderError(err, url) {
   const msg = String((err && err.message) || err || '');
   const sameOrigin = isSameOriginUrl(url);
@@ -269,7 +321,8 @@ function classifyLoaderError(err, url) {
   return 'CDN_LOAD_FAILED';
 }
 
-// Phân loại lỗi khởi tạo Module (chủ yếu là tải .wasm qua locateFile).
+// Phân loại lỗi khởi tạo Module (chủ yếu là tải wasm: CDN qua locateFile,
+// same-origin qua wasmBinary base64).
 function classifyModuleError(err, base) {
   const msg = String((err && err.message) || err || '');
   if (/mesh_loader\.wasm/i.test(msg)) return 'WASM_LOAD_FAILED';
@@ -291,17 +344,22 @@ export function resetMeshyModuleCache() { _moduleCache = null; }
 // Tải + khởi tạo + authorize module giải mã. Trả { mod, source } với
 // source = 'cdn' | 'same-origin' (nguồn thật đã dùng — hiện UI/log).
 // importLoader: tiêm để test (mặc định dynamic import theo URL).
+// importWasmB64: tiêm để test đường wasm base64 same-origin.
 // Cache theo nguồn đã resolve; reject thì xóa cache để lần sau thử lại.
-export async function loadMeshyModule({ loaderSource, onProgress, signal, importLoader } = {}) {
+export async function loadMeshyModule({ loaderSource, onProgress, signal, importLoader, importWasmB64 } = {}) {
   const source = resolveMeshyLoaderSource(loaderSource);
   const cacheKey = source;
   if (_moduleCache && _moduleCache.key === cacheKey) return _moduleCache.promise;
   const doImport = typeof importLoader === 'function'
     ? importLoader
     : (url) => import(url);
+  // QUYẾT ĐỊNH (đội tự-host 2026-12-07): 'auto' thử same-origin TRƯỚC
+  // (loader đã có trong repo, chạy được trên Pages), CDN chỉ làm fallback
+  // chẩn đoán — CDN đã đo thật là luôn fail CORS nên không bao giờ để
+  // CDN đứng trước (vừa chậm vừa báo sai nguyên nhân khi same-origin tốt).
   const attempts = source === 'cdn' ? ['cdn']
     : source === 'same-origin' ? ['same-origin']
-    : ['cdn', 'same-origin'];
+    : ['same-origin', 'cdn'];
   const promise = (async () => {
     const errors = [];
     for (const attempt of attempts) {
@@ -332,8 +390,22 @@ export async function loadMeshyModule({ loaderSource, onProgress, signal, import
       let mod;
       try {
         // Emscripten MODULARIZE: factory nhận locateFile trỏ về đúng base
-        // (CDN hoặc same-origin) để tải mesh_loader.wasm.
-        mod = await Module({ locateFile: (p) => base + p, printErr: () => {} });
+        // (CDN hoặc same-origin).
+        // Same-origin: wasm nhúng base64 trong repo — truyền thẳng
+        // wasmBinary, loader KHÔNG fetch file .wasm riêng nữa (đã xác minh
+        // bằng đọc code loader + đo thật, xem ghi chú đầu file).
+        // CDN: loader gốc của Meshy, wasm tải qua locateFile (đã biết
+        // fail CORS — chỉ giữ làm fallback chẩn đoán).
+        const opts = { locateFile: (p) => base + p, printErr: () => {} };
+        if (!isCdn) {
+          try {
+            opts.wasmBinary = await loadLocalWasmBinary({ importWasmB64 });
+          } catch (err) {
+            errors.push({ attempt, code: 'WASM_LOAD_FAILED', error: err });
+            continue;
+          }
+        }
+        mod = await Module(opts);
       } catch (err) {
         errors.push({ attempt, code: classifyModuleError(err, base), error: err });
         continue;
@@ -379,7 +451,7 @@ export function authorizeMeshy(mod) {
 // Giải mã bytes .meshy -> Uint8Array GLB thật. Hỗ trợ AbortSignal (hủy có
 // hiệu lực giữa các bước; bản thân processMeshyFile là 1 gọi WASM đồng bộ
 // nên không cắt được giữa chừng — hủy ngay trước/sau bước đó).
-export async function decodeMeshyFile(bytes, { onProgress, signal, loaderSource, importLoader } = {}) {
+export async function decodeMeshyFile(bytes, { onProgress, signal, loaderSource, importLoader, importWasmB64 } = {}) {
   const input = toUint8(bytes);
   if (!input) {
     throw new MeshyDecodeError('NOT_MESHY', errorMessage('NOT_MESHY', 'dữ liệu đầu vào không phải bytes.'));
@@ -388,7 +460,7 @@ export async function decodeMeshyFile(bytes, { onProgress, signal, loaderSource,
     throw new MeshyDecodeError('NOT_MESHY', errorMessage('NOT_MESHY'));
   }
   throwIfAborted(signal);
-  const { mod, source } = await loadMeshyModule({ loaderSource, onProgress, signal, importLoader });
+  const { mod, source } = await loadMeshyModule({ loaderSource, onProgress, signal, importLoader, importWasmB64 });
   throwIfAborted(signal);
   try { onProgress?.({ stage: 'decode', pct: 65, label: 'Đang giải mã…', source }); } catch (e) { /* bỏ qua */ }
   let result;

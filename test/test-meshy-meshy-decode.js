@@ -7,18 +7,22 @@
 //      'Failed to fetch'), CDN_LOAD_FAILED, LOCAL_LOADER_MISSING,
 //      WASM_LOAD_FAILED, AUTH_FAILED, DECODE_FAILED, INVALID_GLB_OUTPUT,
 //      ABORTED — bằng loader giả tiêm qua importLoader (không cần mạng);
-//   4. fallback 'auto': CDN fail -> thử same-origin (loader giả);
-//   5. giải mã THẬT file nguaf1.glb bằng loader vendor local (đường
-//      same-origin đã chứng minh PASS) -> bytes khớp 100% fixture đã giải
-//      mã (md5), GLB hợp lệ;
-//   6. giữ rig/clip xuyên suốt: GLTF.parse + convertGlbToFbx
+//   4. cấu hình mặc định loaderSource = 'same-origin' (đội tự-host
+//      2026-12-07); đổi 1 hằng là đổi nguồn;
+//   5. fallback 'auto': same-origin TRƯỚC, CDN chỉ làm fallback chẩn đoán;
+//   6. wasm base64 tự host: decode -> md5 khớp wasm gốc; giải mã THẬT file
+//      nguaf1.glb bằng loader TRONG REPO (js/meshy-loader.js + wasm base64,
+//      KHÔNG trỏ vendor ngoài) -> bytes khớp 100% fixture đã giải mã (md5),
+//      GLB hợp lệ;
+//   7. giữ rig/clip xuyên suốt: GLTF.parse + convertGlbToFbx
 //      (meshy-engine-fbx.js — đúng hàm nút 'Tải FBX đã giải mã' dùng) trên
 //      GLB đã giải mã (tĩnh: 0 xương/0 clip, 10.857 verts) và trên HT3
 //      (rig: 59 xương/9 clip) -> verify-back khớp;
-//   7. (nếu three r160 resolve được) GLTFLoader parse thật + exportFbx
+//   8. (nếu three r160 resolve được) GLTFLoader parse thật + exportFbx
 //      (meshy-fbx-export.js — đúng hàm nút FBX dùng) + validateFbx trên cả
 //      2 file -> PASS; SKIP nếu không có three (không tính fail);
-//   8. kiểm tĩnh: ultra/engine/html đã nối nhánh .meshy + 2 nút tải;
+//   9. kiểm tĩnh: ultra/engine/html đã nối nhánh .meshy + 2 nút tải;
+//      loader tự host có đủ trong repo, không có .wasm nhị phân;
 //      node --check mọi file đã sửa.
 // Run: node test/test-meshy-meshy-decode.js   (exit 0 khi pass)
 // Cuối file in đúng 1 dòng tổng kết "==== N PASS / M FAIL ====" để runner
@@ -43,14 +47,22 @@ import {
   authorizeMeshy,
   decodeMeshyFile,
   resetMeshyModuleCache,
+  base64ToUint8,
+  loadLocalWasmBinary,
 } from '../js/meshy-meshy-decode.js';
+import {
+  MESHY_LOADER_WASM_BASE64,
+  MESHY_LOADER_WASM_MD5,
+  MESHY_LOADER_WASM_SHA256,
+  MESHY_LOADER_WASM_BYTES,
+} from '../js/meshy-loader-wasm.b64.js';
 import { convertGlbToFbx, verifyBack, GLTF } from '../js/meshy-engine-fbx.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HOME = process.env.HOME || '/home/hatch';
 const NGUA1_MESHY = path.join(HOME, 'workspace', 'ngua1', 'nguaf1.glb');
 const NGUA1_DECODED = path.join(HOME, 'workspace', 'ngua1', 'nguaf1_decoded.glb');
-const VENDOR_MJS = path.join(HOME, 'workspace', 'ngua1', 'meshy-decoder', 'chrome-extension', 'vendor', 'mesh_loader.mjs');
+const VENDOR_WASM = path.join(HOME, 'workspace', 'ngua1', 'meshy-decoder', 'chrome-extension', 'vendor', 'mesh_loader.wasm');
 const HT3_GLB = path.join(ROOT, 'assets', 'meshy-case-hoathuong3', 'hoathuong_rig_anim.glb');
 const HT3_CLIPS = ['Idle', 'Walk', 'Run', 'Attack', 'ThieuLam_HoQuyen_Ho', 'ThieuLam_HacQuyen_Hac', 'ThieuLam_BaoQuyen_Bao', 'ThieuLam_XaQuyen_Ran', 'ThieuLam_LongQuyen_Rong'];
 let pass = 0, fail = 0, skip = 0;
@@ -175,18 +187,18 @@ for (const code of ['CORS_BLOCKED', 'CDN_LOAD_FAILED', 'LOCAL_LOADER_MISSING', '
   check('describeMeshyError: CORS_BLOCKED nhắc tới CORS + script Node local', /CORS/.test(c.title) && /decode\.mjs/.test(c.remedy), c.remedy.slice(0, 80));
 }
 
-// ---------- 4. Cấu hình nguồn loader: đổi 1 hằng là đổi nguồn ----------
-check('config: mặc định loaderSource = auto', MESHY_DECODE_CONFIG.loaderSource === 'auto');
+// ---------- 4. Cấu hình nguồn loader: mặc định same-origin, đổi 1 hằng là đổi nguồn ----------
+check('config: mặc định loaderSource = same-origin (tự host trong repo)', MESHY_DECODE_CONFIG.loaderSource === 'same-origin');
 check('resolveMeshyLoaderSource: explicit cdn -> cdn', resolveMeshyLoaderSource('cdn') === 'cdn');
 check('resolveMeshyLoaderSource: explicit same-origin -> same-origin', resolveMeshyLoaderSource('same-origin') === 'same-origin');
-check('resolveMeshyLoaderSource: explicit lạ -> về config auto', resolveMeshyLoaderSource('xxx') === 'auto');
+check('resolveMeshyLoaderSource: explicit lạ -> về config same-origin', resolveMeshyLoaderSource('xxx') === 'same-origin');
 {
   const prev = MESHY_DECODE_CONFIG.loaderSource;
   try {
-    MESHY_DECODE_CONFIG.loaderSource = 'same-origin';
-    check('config: đổi 1 hằng loaderSource -> resolve đổi theo (không sửa logic)', resolveMeshyLoaderSource() === 'same-origin');
+    MESHY_DECODE_CONFIG.loaderSource = 'cdn';
+    check('config: đổi 1 hằng loaderSource -> resolve đổi theo (không sửa logic)', resolveMeshyLoaderSource() === 'cdn');
   } finally { MESHY_DECODE_CONFIG.loaderSource = prev; }
-  check('config: trả lại auto sau test', MESHY_DECODE_CONFIG.loaderSource === 'auto');
+  check('config: trả lại same-origin sau test', MESHY_DECODE_CONFIG.loaderSource === 'same-origin');
 }
 
 // ---------- 5. Phân loại lỗi bằng loader giả ----------
@@ -283,8 +295,10 @@ const fakeMod = (over = {}) => ({
   resetMeshyModuleCache();
 }
 
-// ---------- 6. Fallback 'auto': CDN fail -> same-origin ----------
+// ---------- 6. Fallback 'auto': same-origin TRƯỚC, CDN chỉ làm fallback ----------
 {
+  // 6a. CDN fail (đúng lỗi đo thật) nhưng same-origin tốt -> auto decode
+  // được ngay, KHÔNG chạm CDN (same-origin đứng trước).
   resetMeshyModuleCache();
   const stages = [];
   const out = await decodeMeshyFile(FAKE_MESHY, {
@@ -295,44 +309,76 @@ const fakeMod = (over = {}) => ({
     },
     onProgress: (p) => stages.push(`${p.source}:${p.stage}`),
   });
-  check("fallback auto: CDN fail -> same-origin vẫn decode được", validateGlb(out).ok === true);
-  check("fallback auto: đã thử cả 2 nguồn (cdn rồi same-origin)", stages.some((s) => s.startsWith('cdn:')) && stages.some((s) => s.startsWith('same-origin:')), stages.join(' '));
+  check("fallback auto: CDN fail nhưng same-origin tốt -> decode được", validateGlb(out).ok === true);
+  check("fallback auto: chỉ thử same-origin, KHÔNG chạm CDN", stages.some((s) => s.startsWith('same-origin:')) && !stages.some((s) => s.startsWith('cdn:')), stages.join(' '));
+  resetMeshyModuleCache();
+  // 6b. Same-origin fail -> auto rơi về CDN (fallback chẩn đoán) vẫn decode được.
+  resetMeshyModuleCache();
+  const stages2 = [];
+  const out2 = await decodeMeshyFile(FAKE_MESHY, {
+    loaderSource: 'auto',
+    importLoader: async (url) => {
+      if (String(url).includes('meshy-loader.js')) throw new TypeError('Failed to fetch');
+      if (String(url).includes('meshy.ai')) return fakeMod();
+      throw new Error(`unexpected loader url ${url}`);
+    },
+    onProgress: (p) => stages2.push(`${p.source}:${p.stage}`),
+  });
+  check("fallback auto: same-origin fail -> CDN fallback vẫn decode được", validateGlb(out2).ok === true);
+  check("fallback auto: đã thử cả 2 nguồn (same-origin rồi cdn)", stages2.some((s) => s.startsWith('same-origin:')) && stages2.some((s) => s.startsWith('cdn:')), stages2.join(' '));
   resetMeshyModuleCache();
 }
 
-// ---------- 7. Giải mã THẬT bằng loader vendor local (đường same-origin) ----------
+// ---------- 7. Wasm base64 tự host + giải mã THẬT bằng loader TRONG REPO ----------
+// (a) base64ToUint8 + loadLocalWasmBinary: decode chuỗi base64 trong repo
+// -> md5 khớp file wasm gốc (176d012b00b9a1d5f962dedafdd6d7e3).
+// (b) Giải mã THẬT file nguaf1 bằng loader TRONG REPO (js/meshy-loader.js +
+// wasm base64, KHÔNG tiêm loader, KHÔNG trỏ vendor ngoài — đúng đường sẽ
+// chạy trên GitHub Pages) -> bytes khớp 100% fixture (md5), GLB hợp lệ.
+{
+  check('wasm b64: base64ToUint8("AQID") = [1,2,3]', (() => { const u = base64ToUint8('AQID'); return u.length === 3 && u[0] === 1 && u[1] === 2 && u[2] === 3; })());
+  check('wasm b64: chuỗi export (bỏ ngắt dòng) dài 654.384 ký tự', MESHY_LOADER_WASM_BASE64.replace(/\s+/g, '').length === 654384, `${MESHY_LOADER_WASM_BASE64.replace(/\s+/g, '').length} ký tự`);
+  check('wasm b64: khai báo 490.787 B', MESHY_LOADER_WASM_BYTES === 490787);
+  if (fs.existsSync(VENDOR_WASM)) {
+    const wasmOrig = fs.readFileSync(VENDOR_WASM);
+    check('wasm b64: md5 khai báo khớp wasm gốc', MESHY_LOADER_WASM_MD5 === md5(wasmOrig), MESHY_LOADER_WASM_MD5);
+    check('wasm b64: sha256 khai báo khớp wasm gốc', MESHY_LOADER_WASM_SHA256 === createHash('sha256').update(wasmOrig).digest('hex'));
+    const decoded = base64ToUint8(MESHY_LOADER_WASM_BASE64);
+    check('wasm b64: decode base64 -> 490.787 B, md5 khớp wasm gốc', decoded.length === 490787 && md5(Buffer.from(decoded)) === md5(wasmOrig), `${decoded.length} B md5=${md5(Buffer.from(decoded))}`);
+    const viaLoader = await loadLocalWasmBinary();
+    check('wasm b64: loadLocalWasmBinary() -> 490.787 B, md5 khớp wasm gốc', viaLoader.length === 490787 && md5(Buffer.from(viaLoader)) === md5(wasmOrig));
+    let threw = false;
+    try { await loadLocalWasmBinary({ importWasmB64: () => { throw new Error('no b64'); } }); } catch { threw = true; }
+    check('wasm b64: importWasmB64 lỗi -> loadLocalWasmBinary throw', threw === true);
+  } else skipCheck('wasm b64: so với wasm gốc', `không có file ${VENDOR_WASM}`);
+}
 let decodedReal = null;
-if (fs.existsSync(NGUA1_MESHY) && fs.existsSync(VENDOR_MJS) && fs.existsSync(NGUA1_DECODED)) {
+if (fs.existsSync(NGUA1_MESHY) && fs.existsSync(NGUA1_DECODED)) {
   resetMeshyModuleCache();
   const input = new Uint8Array(fs.readFileSync(NGUA1_MESHY));
   check('decode thật: input 1.628.660 B, magic MESHY.AI', input.length === 1628660 && isMeshyFile(input), `${input.length} B`);
   const t0 = Date.now();
   const stages = [];
-  // Đường same-origin THẬT, không tiêm loader: trỏ localDir (1 hằng cấu
-  // hình) về thư mục vendor local rồi để dynamic import mặc định tải
-  // mesh_loader.js + wasm cùng thư mục — đúng đường sẽ chạy trên
-  // GitHub Pages khi user tự host file loader.
-  const prevLocalDir = MESHY_DECODE_CONFIG.localDir;
-  const vendorDirUrl = `file://${path.join(HOME, 'workspace', 'ngua1', 'meshy-decoder', 'chrome-extension', 'vendor')}/`;
+  // Đường same-origin THẬT bằng file TRONG REPO, không tiêm loader:
+  // dynamic import mặc định tải js/meshy-loader.js + wasm base64 —
+  // đúng đường sẽ chạy trên GitHub Pages.
   try {
-    MESHY_DECODE_CONFIG.localDir = vendorDirUrl;
     decodedReal = await decodeMeshyFile(input, {
       loaderSource: 'same-origin',
       onProgress: (p) => stages.push(`${p.stage}:${p.pct}`),
     });
     const ms = Date.now() - t0;
-    check('decode thật (same-origin): ra GLB 1.775.884 B', decodedReal.length === 1775884, `${decodedReal.length} B in ${ms} ms`);
+    check('decode thật (same-origin, loader trong repo): ra GLB 1.775.884 B', decodedReal.length === 1775884, `${decodedReal.length} B in ${ms} ms`);
     check('decode thật: md5 khớp 100% fixture nguaf1_decoded.glb', md5(Buffer.from(decodedReal)) === md5(fs.readFileSync(NGUA1_DECODED)), md5(Buffer.from(decodedReal)));
     check('decode thật: GLB hợp lệ (version 2, đủ JSON+BIN)', validateGlb(decodedReal).ok === true);
     check('decode thật: progress đủ bước', ['loader', 'init', 'authorize', 'decode', 'validate', 'done'].every((s) => stages.some((x) => x.startsWith(s + ':'))), stages.join(' '));
   } catch (e) {
     check('decode thật (same-origin): thành công', false, `${e && e.code}: ${e && e.message}`);
   } finally {
-    MESHY_DECODE_CONFIG.localDir = prevLocalDir;
+    resetMeshyModuleCache();
   }
-  resetMeshyModuleCache();
 } else {
-  skipCheck('decode thật bằng loader vendor local', `thiếu file ${[NGUA1_MESHY, VENDOR_MJS, NGUA1_DECODED].filter((f) => !fs.existsSync(f)).join(', ')}`);
+  skipCheck('decode thật bằng loader trong repo', `thiếu file ${[NGUA1_MESHY, NGUA1_DECODED].filter((f) => !fs.existsSync(f)).join(', ')}`);
 }
 
 // ---------- 8. Giữ rig/clip xuyên suốt: GLTF.parse + convertGlbToFbx ----------
@@ -442,6 +488,13 @@ if (fs.existsSync(NGUA1_MESHY) && fs.existsSync(VENDOR_MJS) && fs.existsSync(NGU
   check('decode module: KHÔNG import three', !/from 'three'/.test(decodeSrc) && !/import \* as THREE/.test(decodeSrc));
   check('decode module: có đủ 9 mã lỗi', ['CORS_BLOCKED', 'CDN_LOAD_FAILED', 'LOCAL_LOADER_MISSING', 'WASM_LOAD_FAILED', 'AUTH_FAILED', 'NOT_MESHY', 'DECODE_FAILED', 'INVALID_GLB_OUTPUT', 'ABORTED'].every((c) => decodeSrc.includes(c)));
   check('decode module: CDN fail nhắc CORS + đường same-origin', decodeSrc.includes('CORS') && decodeSrc.includes('same-origin'));
+  check("decode module: mặc định same-origin (tự host), auto thử same-origin trước", decodeSrc.includes("loaderSource: 'same-origin'") && decodeSrc.includes("['same-origin', 'cdn']"));
+  check('decode module: same-origin dùng wasmBinary từ base64 (không fetch .wasm riêng)', decodeSrc.includes('wasmBinary') && decodeSrc.includes('loadLocalWasmBinary') && decodeSrc.includes('MESHY_LOADER_WASM_BASE64'));
+  check('decode module: ghi rõ giấy phép tự host (code của Meshy, chỉ giải mã model user tạo)', decodeSrc.includes('GIẤY PHÉP') && decodeSrc.includes('code của Meshy'));
+  check('loader tự host: js/meshy-loader.js + js/meshy-loader-wasm.b64.js có trong repo', fs.existsSync(path.join(ROOT, 'js', 'meshy-loader.js')) && fs.existsSync(path.join(ROOT, 'js', 'meshy-loader-wasm.b64.js')));
+  check('loader tự host: KHÔNG có file .wasm nhị phân trong repo', !fs.existsSync(path.join(ROOT, 'js', 'mesh_loader.wasm')) && !fs.existsSync(path.join(ROOT, 'js', 'vendor', 'meshy-decoder', 'mesh_loader.wasm')));
+  check('loader tự host: meshy-loader.js ghi rõ nguồn chính chủ Meshy + md5 wasm gốc', read(path.join(ROOT, 'js', 'meshy-loader.js')).includes('chính chủ của Meshy') && read(path.join(ROOT, 'js', 'meshy-loader.js')).includes('176d012b00b9a1d5f962dedafdd6d7e3'));
+  check('loader tự host: README ghi rõ tự host + giấy phép + cách gỡ', read(path.join(ROOT, 'README.md')).includes('tự host cùng repo') && read(path.join(ROOT, 'README.md')).includes('Giấy phép') && read(path.join(ROOT, 'README.md')).includes('Nếu Meshy yêu cầu gỡ'));
   const ultra = read(path.join(ROOT, 'js', 'meshy-ultra.js'));
   check('ultra: import meshy-meshy-decode', ultra.includes("from './meshy-meshy-decode.js'"));
   check('ultra: nhánh .meshy dùng isMeshyFile + decodeMeshyFile', ultra.includes('isMeshyFile(') && ultra.includes('decodeMeshyFile('));
@@ -462,8 +515,8 @@ if (fs.existsSync(NGUA1_MESHY) && fs.existsSync(VENDOR_MJS) && fs.existsSync(NGU
   const html = read(path.join(ROOT, 'tools', 'meshy.html'));
   check('html: input upload accept .meshy', html.includes('accept=".glb,.gltf,.fbx,.obj,.meshy'));
   check('html: 2 nút tải GLB/FBX đã giải mã (mặc định disabled)', html.includes('id="mu-meshy-download-glb-btn"') && html.includes('id="mu-meshy-download-fbx-btn"') && html.includes('id="mu-meshy-download-result"'));
-  check('html: ghi chú chỉ giải mã model do chính bạn tạo + bộ giải mã tải từ meshy.ai', html.includes('Chỉ giải mã model do chính bạn tạo trên Meshy') && html.includes('Bộ giải mã tải từ meshy.ai lúc chạy'));
-  check('html: ghi rõ CDN bị CORS chặn + đường same-origin cần tự host', html.includes('CORS') && html.includes('same-origin'));
+  check('html: ghi chú chỉ giải mã model do chính bạn tạo + bộ giải mã tự host cùng trang', html.includes('Chỉ giải mã model do chính bạn tạo trên Meshy') && html.includes('tự host cùng trang'));
+  check('html: ghi rõ CDN bị CORS chặn + mặc định nguồn same-origin (không tải loader từ CDN nữa)', html.includes('CORS') && html.includes('same-origin') && html.includes('không tải loader từ CDN nữa'));
   const fbx = read(path.join(ROOT, 'js', 'meshy-fbx-export.js'));
   check('fbx-export: đọc position qua getX/getY/getZ (sửa lỗi stride)', fbx.includes('posAttr.getX(v)') && fbx.includes('posAttr.getY(v)') && fbx.includes('posAttr.getZ(v)'));
   check('fbx-export: đọc UV qua getX/getY (stride + normalized)', fbx.includes('uvAttr.getX(v)') && fbx.includes('uvAttr.getY(v)'));
@@ -472,7 +525,7 @@ if (fs.existsSync(NGUA1_MESHY) && fs.existsSync(VENDOR_MJS) && fs.existsSync(NGU
 }
 
 // ---------- 11. node --check ----------
-for (const f of ['js/meshy-meshy-decode.js', 'js/meshy-ultra.js', 'js/meshy-engine.js', 'js/meshy-fbx-export.js']) {
+for (const f of ['js/meshy-meshy-decode.js', 'js/meshy-loader.js', 'js/meshy-loader-wasm.b64.js', 'js/meshy-ultra.js', 'js/meshy-engine.js', 'js/meshy-fbx-export.js']) {
   check(`syntax: node --check ${f}`, nodeCheckMjs(path.join(ROOT, f)));
 }
 check('syntax: node --check test/test-meshy-meshy-decode.js', nodeCheckMjs(path.join(ROOT, 'test', 'test-meshy-meshy-decode.js')));

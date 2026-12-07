@@ -27,6 +27,31 @@ nén về 1,33 MB (4.597 đỉnh / 59 xương / 9 clip).
 - **QA / đo thật:** đo model, clip, retarget; báo cáo chất lượng; không bịa tỉ lệ pass.
 - **Layout design lại 2026-12-06:** header + sidebar trái 6 tab + viewport giữa + inspector phải
   4 tab + timeline dưới full ngang (tua, lặp, tốc độ 0,25×–2×), nút ≥ 44 px trên điện thoại.
+- **Giải mã file `.meshy` ngay trong trình duyệt:** xem mục
+  [Bộ giải mã .meshy tự host](#bộ-giải-mã-meshy-tự-host).
+
+## Bộ giải mã .meshy tự host
+
+Trang nhận file `.meshy` (model mã hóa tải từ Meshy) và giải mã thành GLB
+thật ngay trong trình duyệt (`js/meshy-meshy-decode.js`). Bộ giải mã là code
+của Meshy, **tự host cùng repo** vì CDN meshy.ai không gửi header CORS
+(đã đo thật 2026-12-07) nên tải trực tiếp từ CDN chết trên GitHub Pages:
+
+- `js/meshy-loader.js` (88.792 B) — `mesh_loader.js` gốc của Meshy, giữ
+  nguyên code (chỉ thêm header ghi nguồn).
+- `js/meshy-loader-wasm.b64.js` (664.128 B) — `mesh_loader.wasm`
+  (490.787 B, md5 `176d012b00b9a1d5f962dedafdd6d7e3`) encode base64; trang
+  decode thành bytes rồi truyền `Module({ wasmBinary })` nên không cần file
+  `.wasm` riêng. **Không có file nhị phân nào trong repo — chỉ dạng text.**
+
+**Giấy phép — tồn đọng, không giấu:** Meshy không công bố giấy phép cho
+phép tự host/redistribute loader này; việc tự host có thể vi phạm điều
+khoản sử dụng của Meshy. Trang chỉ dùng loader để giải mã model do chính
+user tạo trên Meshy, giải mã ngay trong trình duyệt của user, không gửi
+file đi đâu, không lưu gì lên server. **Nếu Meshy yêu cầu gỡ:** xóa 2 file
+`js/meshy-loader*.js` + trả `MESHY_DECODE_CONFIG.loaderSource` về `'cdn'`
+(trang sẽ lại báo `CORS_BLOCKED` + hướng giải mã local bằng script Node
+`~/workspace/ngua1/decode.mjs`).
 
 ## Giới hạn — nói thật
 
@@ -62,12 +87,15 @@ MeshyAI/
 ├── index.html                  Trang chủ — tự chuyển tới tools/meshy.html
 ├── README.md                   File này
 ├── tools/
-│   └── meshy.html              Trang công cụ chính (156.897 B, 1.899 dòng)
-├── js/                         28 file (engine + ultra + 17 file phụ)
+│   └── meshy.html              Trang công cụ chính (166.983 B, 2.005 dòng)
+├── js/                         33 file (engine + ultra + 19 file phụ)
 │   ├── meshy-engine.js         Engine lõi (load model, progress, cancel)
 │   ├── meshy-engine-features.js Tính năng engine (remesh/QA/adapter API...)
 │   ├── meshy-engine-fbx.js     Convert GLB → FBX nhị phân 7400
 │   ├── meshy-fbx-export.js     Xuất FBX từ model trong trang
+│   ├── meshy-loader.js         Bộ giải mã .meshy của Meshy (tự host, xem mục trên)
+│   ├── meshy-loader-wasm.b64.js mesh_loader.wasm dạng base64 (490.787 B)
+│   ├── meshy-meshy-decode.js   Giải mã file .meshy → GLB (loaderSource mặc định same-origin)
 │   ├── meshy-video-recorder.js Quay video WebM (MediaRecorder)
 │   ├── meshy-engine-record.js  Record module (codec probe, giới hạn)
 │   ├── meshy-engine-autogen.js Sinh animation procedural tự động
@@ -75,8 +103,11 @@ MeshyAI/
 │   ├── meshy-ultra.js          MeshyUltra: viewport, load case/sample
 │   ├── meshy-ultra-rig.js      Rig / scan xương / IK
 │   ├── meshy-ultra-export.js   Export GLB / BVH / API manager
-│   └── ... 17 file phụ (meshy-clips, meshy-cloud, meshy-smartrig,
-│       meshy-text2motion, meshy-remesh, meshy-texture, packs, ...)
+│   └── ... 19 file phụ (meshy-clips, meshy-cloud, meshy-smartrig,
+│       meshy-text2motion, meshy-remesh, meshy-texture, meshy-material-fix,
+│       meshy-limits, meshy-markers, meshy-fbx-texture-fix, meshy-optimizer,
+│       meshy-codegen, meshy-examples, mocap-bvh, mocap-import, bvh-export,
+│       clip-tracks, mapping, packs)
 ├── css/
 │   ├── meshy-pipeline.css      Style riêng của meshy.html
 │   └── main.css                Style chung
@@ -86,10 +117,14 @@ MeshyAI/
     ├── test-meshy-ultra.js
     ├── test-meshy-engine.js
     ├── test-meshy-engine-fbx.js
-    └── test-meshy-engine-features.js
+    ├── test-meshy-engine-features.js
+    ├── test-meshy-meshy-decode.js
+    ├── test-meshy-blackfix.js
+    ├── test-meshy-rig-real.js
+    └── test-meshy-rigfix-items.js
 ```
 
-Tổng cây: **38 file, 1.280.523 B (1,22 MB), toàn text, 0 binary.**
+Tổng cây: **47 file, 2.413.565 B (2,30 MB), toàn text, 0 binary.**
 
 ## Cách chạy test
 
@@ -98,12 +133,14 @@ node test/test-meshy-ultra.js            # kiểm ultra/export, không cần bro
 node test/test-meshy-engine.js           # kiểm engine + parse GLB case thật
 node test/test-meshy-engine-fbx.js       # kiểm convert GLB → FBX 7400
 node test/test-meshy-engine-features.js  # kiểm hàm pure + adapter + import BVH
+node test/test-meshy-meshy-decode.js     # kiểm giải mã .meshy + loader tự host + xuất FBX
+node test/test-meshy-blackfix.js         # kiểm sửa nhân vật đen thui (material fix)
 ```
 
 Mỗi file in `N PASS / M FAIL / K SKIP`, exit 0 khi pass. Các check cần trình duyệt thật
 (WebGL, phát clip, export GLB trong trang) được SKIP ở Node, xem báo cáo headless trong trang.
 
-Kết quả đo thật trong cây này (2026-12-06, sau đồng bộ redesign):
+Kết quả đo thật trong cây này (đo 2026-12-06, hàng decode/blackfix đo lại 2026-12-07 sau đồng bộ loader tự host):
 
 | Test | Kết quả |
 |---|---|
@@ -111,11 +148,13 @@ Kết quả đo thật trong cây này (2026-12-06, sau đồng bộ redesign):
 | `test-meshy-engine.js` | **90 PASS / 0 FAIL / 6 SKIP** |
 | `test-meshy-engine-features.js` | **40 PASS / 0 FAIL / 2 SKIP** |
 | `test-meshy-engine-fbx.js` | **14 PASS / 0 FAIL** |
-| `node --check` (28 file js + 4 test) | **PASS toàn bộ** |
+| `test-meshy-meshy-decode.js` | **126 PASS / 0 FAIL / 3 SKIP** (SKIP: 3 check cần GLB case HT3 vắng theo thiết kế text-only; đo lại 2026-12-07 sau đồng bộ loader tự host) |
+| `test-meshy-blackfix.js` | **64 PASS / 0 FAIL** |
+| `node --check` (33 file js + 8 test) | **PASS toàn bộ** |
 
 ## Tình trạng module (kiểm ngày 2026-12-06)
 
-`tools/meshy.html` load 9 module JS. Đủ 17 file JS phụ (~339 KB) nên **0 import thiếu**
+`tools/meshy.html` load 9 module JS. Đủ 19 file JS phụ (~366 KB) nên **0 import thiếu**
 (quét toàn bộ import tương đối trong `js/`: 20/20 resolve được, gồm `packs.js` →
 `../data/packs.json`). 2 đường dẫn vắng duy nhất là asset dữ liệu, vắng theo thiết kế
 text-only: `../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb` và `bvh/` (9 file BVH).
@@ -134,13 +173,17 @@ text-only: `../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb` và `bvh/` (
 
 ## Sửa tối thiểu đã làm trên `tools/meshy.html` (so với `Demo-Game3D`)
 
-Chỉ 2 thay đổi, không đụng tính năng:
+Chỉ 1 thay đổi, không đụng tính năng:
 
-1. Thêm đoạn ghi chú trong mục case study — repo text-only nên file mẫu
-   GLB/BVH/ảnh không đi kèm, nút tải case sẽ báo lỗi, trang vẫn chạy bằng nhân vật mẫu
-   procedural hoặc file upload.
-2. Thêm `onerror="this.style.display='none'"` vào `<img id="mu-case-img">`
+1. Thêm `onerror="this.style.display='none'"` vào `<img id="mu-case-img">`
    để ảnh xem trước tự ẩn khi thiếu file, không hiện icon ảnh vỡ.
+
+Lưu ý: đoạn ghi chú case study của bản 2026-12-06 (“repo chỉ chứa mã nguồn
+text — file mẫu GLB/BVH/ảnh không đi kèm”) không còn trong file này sau các
+vòng đồng bộ từ `Demo-Game3D`; nội dung đó vẫn nằm ở mục
+[Giới hạn](#giới-hạn--nói-thật) của README này, và nút “Tải GLB case vào
+viewport” vẫn báo lỗi rõ ràng (`Không tải được case Hòa thượng… HTTP 404`)
+khi file mẫu vắng.
 
 ## Nguồn
 

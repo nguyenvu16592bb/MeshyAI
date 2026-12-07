@@ -262,8 +262,16 @@ function sampleBoneClip(clip, boneSrcName, posScale) {
   return Object.keys(out).length ? out : null;
 }
 
-// Texture: chụp ảnh texture three.js sang PNG bytes (best-effort).
-async function textureImageBytes(tex) {
+// Texture: chụp ảnh texture three.js sang bytes (best-effort).
+//  - Ảnh MÀU (map/emissive): JPEG q90 — nhẹ hơn PNG ~5× mà mắt thường
+//    không phân biệt được (đo thật 2026-12-07, Đội B: baseColor ngựa 2048
+//    mean |diff| 1,87/255 p99=9, HT3 1024 mean 1,02/255 p99=7). JPEG không
+//    có alpha: ảnh có pixel trong suốt (alpha < 250, lấy mẫu) thì fallback
+//    PNG để giữ alpha; toBlob JPEG fail thì fallback PNG.
+//  - NORMAL MAP: LUÔN PNG — JPEG làm hỏng normal (đo thật: JPEG q95 +
+//    renormalize sai số góc trung bình ngựa 1,35° nhưng HT3 1,84° > ngưỡng
+//    1,5° nên không dùng JPEG cho normal — giữ PNG cho mọi file).
+async function textureImageBytes(tex, wantJpeg = false) {
   try {
     const img = tex && tex.image;
     if (!img) return null;
@@ -275,9 +283,21 @@ async function textureImageBytes(tex) {
     const ctx = cv.getContext('2d');
     if (!ctx) return null;
     ctx.drawImage(img, 0, 0, w, h);
-    const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+    let useJpeg = !!wantJpeg;
+    if (useJpeg) {
+      // Kiểm alpha (lấy mẫu ~262k pixel): có pixel trong suốt -> giữ PNG.
+      try {
+        const data = ctx.getImageData(0, 0, w, h).data;
+        const step = Math.max(4, Math.floor((w * h) / 262144)) * 4;
+        for (let i = 3; i < data.length; i += step) {
+          if (data[i] < 250) { useJpeg = false; break; }
+        }
+      } catch (e) { useJpeg = false; } // không đọc được pixel -> an toàn: PNG
+    }
+    let blob = await new Promise((res) => cv.toBlob(res, useJpeg ? 'image/jpeg' : 'image/png', useJpeg ? 0.9 : undefined));
+    if (!blob && useJpeg) blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
     if (!blob) return null;
-    return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: 'png', w, h };
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), ext: useJpeg ? 'jpg' : 'png', w, h };
   } catch (e) {
     return null; // canvas tainted (cross-origin) hoặc ảnh chưa sẵn — bỏ qua
   }
@@ -291,17 +311,17 @@ async function collectTextures(mesh, wantEmbed) {
   if (Array.isArray(mesh.material)) mesh.material.forEach(pushMat);
   else pushMat(mesh.material);
   const slots = [
-    { key: 'map', slot: 'DiffuseColor' },
-    { key: 'normalMap', slot: 'NormalMap' },
-    { key: 'emissiveMap', slot: 'EmissiveColor' },
+    { key: 'map', slot: 'DiffuseColor', jpeg: true }, // ảnh màu -> JPEG q90
+    { key: 'normalMap', slot: 'NormalMap', jpeg: false }, // normal LUÔN PNG
+    { key: 'emissiveMap', slot: 'EmissiveColor', jpeg: true }, // ảnh màu -> JPEG q90
   ];
   for (const m of mats) {
     for (const s of slots) {
       const tex = m[s.key];
       if (!tex) continue;
       const base = (tex.name || m.name || 'texture').replace(/[^\w.-]+/g, '_');
-      const fileName = `${base}.${'png'}`;
-      const img = await textureImageBytes(tex);
+      const img = await textureImageBytes(tex, s.jpeg);
+      const fileName = `${base}.${img ? img.ext : 'png'}`;
       out.push({ slot: s.slot, name: base, fileName, bytes: img ? img.bytes : null });
     }
   }
@@ -866,6 +886,7 @@ export async function exportFbx({ model, clips = [], options = {} } = {}) {
     clips: clipSummaries,
     texturesEmbedded: embeddedCount,
     texturesTotal: texEntries.length,
+    texturesJpeg: texEntries.filter((t) => t.bytes && /\.jpg$/i.test(t.fileName)).length, // ảnh màu re-encode JPEG q90 (Đội B 2026-12-07); normal giữ PNG
     unit: o.unit,
     unitFactor,
     posScale,
