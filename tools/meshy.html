@@ -554,6 +554,7 @@
       <span class="mu-toolbar-sep" aria-hidden="true"></span>
       <button type="button" class="mu-btn mu-btn-rec" id="mu-record-goto-btn" title="Mở panel quay video ở timeline">● Quay video</button>
       <button type="button" class="mu-btn" id="mu-snapshot-btn-top" title="Chụp ảnh PNG frame hiện tại">📷 Chụp PNG</button>
+      <button type="button" class="mu-btn" id="mu-brightness-btn" title="Tăng sáng 1 nấc (exposure ×1.4) — dùng khi nhân vật hiện quá tối trên điện thoại">🔆 Tăng sáng</button>
       <button type="button" class="mu-btn" id="mu-fullscreen-btn" title="Mở viewport toàn màn hình">⛶ Toàn màn hình</button>
     </div>
     <div class="mu-viewport" id="mu-viewport">
@@ -1340,6 +1341,24 @@ function wireToolbar() {
   wireToggle('mu-toggle-skeleton', 'setSkeletonVisible', 'setSkeletonVisible', 'Skeleton');
   wireToggle('mu-toggle-weight', 'setWeightVisible', 'setWeightVisible', 'Weight');
   wireToggle('mu-toggle-grid', 'setGridVisible', 'setGridVisible', 'Grid');
+  // Nút "🔆 Tăng sáng" (Đội ĐEN 2026-12-07): engine.boostBrightness trước,
+  // ultra.increaseBrightness sau (ultra tự fallback đèn/exposure của nó).
+  // Không có model vẫn bấm được (tăng sáng nền) — không throw.
+  var brightBtn = document.getElementById('mu-brightness-btn');
+  if (brightBtn) brightBtn.addEventListener('click', function () {
+    try {
+      if (window.MeshyEngine && typeof window.MeshyEngine.boostBrightness === 'function') {
+        var r = window.MeshyEngine.boostBrightness();
+        if (r && r.ok !== false) { muLog('Đã tăng sáng ×' + r.steps + ' (exposure ' + r.exposure + ').'); return; }
+      }
+    } catch (e) { muLog('Tăng sáng (engine) lỗi: ' + (e && e.message ? e.message : e)); }
+    try {
+      if (window.MeshyUltra && typeof window.MeshyUltra.increaseBrightness === 'function') {
+        var r2 = window.MeshyUltra.increaseBrightness();
+        if (r2 && r2.ok === false) muLog('Tăng sáng: ' + (r2.reason || 'không tăng được') + '.');
+      } else muLog('Tăng sáng: chưa có module nào sẵn — thử lại sau vài giây.');
+    } catch (e) { muLog('Tăng sáng lỗi: ' + (e && e.message ? e.message : e)); }
+  });
 }
 
 /* --- Graph toggle: hiện/ẩn mục graph của bảng Rig. --- */
@@ -1429,6 +1448,29 @@ function refreshInspector() {
             '<br>Map: ' + (x.maps.length ? x.maps.join(' / ') : 'không có map') + '</div>';
         }).join('');
       }
+      // Chống-đen (Đội ĐEN 2026-12-07): hiện nguy cơ đen + trạng thái env/
+      // exposure ra UI (tab Material), không chỉ log console — user thấy
+      // ngay material nào có thể đen và đã sửa gì.
+      try {
+        var risks = [];
+        if (window.MeshyEngine && typeof window.MeshyEngine.getMaterialRisks === 'function') risks = window.MeshyEngine.getMaterialRisks() || [];
+        if (!risks.length && window.MeshyUltra && typeof window.MeshyUltra.getMaterialRisks === 'function') risks = window.MeshyUltra.getMaterialRisks() || [];
+        var envOn = !!(scene.environment);
+        var expo = null;
+        if (window.MeshyEngine && typeof window.MeshyEngine.getExposure === 'function') expo = window.MeshyEngine.getExposure();
+        var extra = '<div class="mu-mat-item">Environment: <strong>' + (envOn ? 'đã bật (RoomEnvironment)' : 'CHƯA CÓ — vật liệu kim loại có thể đen') + '</strong>' +
+          (expo != null ? ' · Exposure: <strong>' + expo + '</strong>' : '') + '</div>';
+        if (risks.length) {
+          extra += risks.map(function (r) {
+            return '<div class="mu-mat-item" style="border-left:3px solid ' + (r.level === 'risk' ? '#ef4444' : '#f59e0b') + '">' +
+              '<strong>⚠ Nguy cơ đen:</strong> ' + String(r.mesh + ' / ' + r.material).replace(/</g, '&lt;') +
+              '<br>' + String(r.reason).replace(/</g, '&lt;') + '</div>';
+          }).join('');
+        } else {
+          extra += '<div class="mu-mat-item">Nguy cơ đen: không phát hiện (metalness / vertexColors / map đều ổn).</div>';
+        }
+        listEl.innerHTML += extra;
+      } catch (e) { /* rủi ro đọc lỗi — danh sách material chính vẫn hiện */ }
     }
   } catch (e) { /* material đọc lỗi — để nguyên ghi chú */ }
   // Animation tab: clip đang phát + frame hiện tại.

@@ -46,6 +46,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { dedupeFbxEmbeddedFilenames, detectFbxCreator, applyFbxTextureFlipY, auditModelTextures, formatTextureAudit } from './meshy-fbx-texture-fix.js';
+import { fixModelMaterials, formatMaterialFixReport, summarizePixels } from './meshy-material-fix.js';
 
 // ---------------------------------------------------------------- hằng số
 export const CASE_URL = '../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb';
@@ -161,6 +162,11 @@ export class MeshyEngine {
     this._progress = null; // { startedAt, step, label, loaded, total }
     this._textureAudit = null; // kết quả kiểm texture lần nạp gần nhất (Đội MÀU)
     this._textureAuditTimer = null;
+    // Chống-đen (Đội ĐEN 2026-12-07): report material + độ sáng lần nạp gần nhất.
+    this._lastMaterialFix = null;
+    this._lastBrightness = null;
+    this._brightnessSteps = 0; // số nấc tăng sáng (mỗi nấc exposure x1.4)
+    this._envCreatedByEngine = false; // env do engine tạo trên scene nhận nuôi
   }
 
   // ---------------------------------------------------------- events
@@ -285,10 +291,14 @@ export class MeshyEngine {
     const scene = adoptedScene || new THREE.Scene();
     if (!adoptedScene) {
       scene.background = new THREE.Color(this.options.background);
-      this._pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = this._pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
     }
     this._scene = scene;
+    // Chống-đen P0-1 (Đội ĐEN 2026-12-07): TRƯỚC ĐÂY env chỉ được tạo trong
+    // nhánh `if (!adoptedScene)` — mà live luôn nhận nuôi scene ultra nên
+    // nhánh bị skip, scene.environment = null, vật liệu kim loại không có
+    // gì để phản xạ -> đen. Giờ ensureEnvironment() chạy cho CẢ 2 nhánh.
+    this.ensureEnvironment();
+    this.ensureRimLight();
 
     if (!adoptedScene) {
       const grid = new THREE.GridHelper(4, 20, 0x3a4356, 0x232a38);
@@ -721,6 +731,20 @@ export class MeshyEngine {
       }
     });
 
+    // 3b) Chống-đen (Đội ĐEN 2026-12-07): đảm bảo env + rim trước, rồi chuẩn
+    // hóa metalness + guard vertexColors đen cho chính model vừa nạp.
+    // (Model qua ultra đã được ultra sửa 1 lần; engine sửa lại là idempotent
+    // — lần 2 không còn gì để đổi, chỉ ghi log khi thật sự đổi.)
+    this.ensureEnvironment();
+    this.ensureRimLight();
+    const matFix = fixModelMaterials(object, { hasEnvironment: !!this._scene.environment });
+    this._lastMaterialFix = matFix;
+    if (!this._scene.environment) notes.push('Cảnh báo: không tạo được scene.environment — material kim loại đã bị hạ metalness về 0 để tránh đen.');
+    for (const c of matFix.normalize.changed) notes.push(`Material chống-đen: ${c.mesh}/${c.material} — ${c.field} ${c.from}→${c.to} (${c.reason}).`);
+    for (const f of matFix.vertexColors.fixed) notes.push(`Material chống-đen: ${f.mesh}/${f.material} — attribute color toàn ~0 (max ${f.maxComponent}) nên đã tắt vertexColors.`);
+    for (const r of matFix.risks) notes.push(`⚠ Nguy cơ đen: ${r.mesh}/${r.material} — ${r.reason}.`);
+    notes.push(formatMaterialFixReport(matFix));
+
     this._modelObject = object;
     this._modelRoot.add(object);
     this._clips = Array.isArray(animations) ? animations : [];
@@ -788,6 +812,85 @@ export class MeshyEngine {
 
   /** Kết quả kiểm texture lần nạp gần nhất (null khi chưa nạp/kiểm xong). */
   getTextureAudit() { return this._textureAudit || null; }
+
+  // ---------------------------------------------------------- chống-đen (Đội ĐEN 2026-12-07)
+  /** Bật scene.environment (PMREM RoomEnvironment) nếu scene chưa có — chạy
+   * cho cả scene riêng lẫn scene nhận nuôi từ ultra. Idempotent. */
+  ensureEnvironment() {
+    if (!this._renderer || !this._scene) return { ok: false, reason: 'not_initialized' };
+    if (this._scene.environment) return { ok: true, already: true };
+    try {
+      if (!this._pmrem) this._pmrem = new THREE.PMREMGenerator(this._renderer);
+      this._scene.environment = this._pmrem.fromScene(new RoomEnvironment(this._renderer), 0.04).texture;
+      this._envCreatedByEngine = true;
+      return { ok: true, already: false };
+    } catch (e) {
+      console.warn('[MeshyEngine] Không tạo được scene.environment:', e);
+      return { ok: false, reason: 'pmrem_failed', error: String(e && e.message ? e.message : e) };
+    }
+  }
+
+  /** Đảm bảo có rim light tách nhân vật khỏi nền tối (như engine tạo riêng:
+   * 0.8 từ (0,2,-3)). Nếu ultra đã có rim của nó thì không thêm đèn nữa. */
+  ensureRimLight() {
+    if (!this._scene) return { ok: false, reason: 'not_initialized' };
+    let found = null;
+    this._scene.traverse((o) => {
+      if (o && o.isDirectionalLight && (o.name === 'MeshyEngine:RimLight' || o.name === 'MeshyUltra:RimLight')) found = o;
+    });
+    if (found) return { ok: true, already: true, name: found.name };
+    const rim = new THREE.DirectionalLight(0xffffff, 0.8);
+    rim.name = 'MeshyEngine:RimLight';
+    rim.position.set(0, 2, -3);
+    this._scene.add(rim);
+    return { ok: true, already: false, name: rim.name };
+  }
+
+  /** Nguy cơ đen còn lại của model vừa nạp (để tab Material hiện ra UI). */
+  getMaterialRisks() { return this._lastMaterialFix ? (this._lastMaterialFix.risks || []).slice() : []; }
+  /** Report fixModelMaterials() lần nạp gần nhất. */
+  getMaterialFix() { return this._lastMaterialFix; }
+
+  /** Exposure hiện tại của renderer (ACESFilmic). */
+  getExposure() { return this._renderer ? +this._renderer.toneMappingExposure.toFixed(2) : null; }
+  /** Đặt exposure (kẹp 0.5–3) — dùng cho nút "Tăng sáng" / tự tăng sáng. */
+  setExposure(v) {
+    if (!this._renderer) return { ok: false, reason: 'not_initialized' };
+    const val = Math.max(0.5, Math.min(3, Number(v) || 1));
+    this._renderer.toneMappingExposure = val;
+    this._brightnessSteps = Math.max(0, Math.round(Math.log(val) / Math.log(1.4)));
+    return { ok: true, exposure: +val.toFixed(2), steps: this._brightnessSteps };
+  }
+  /** Tăng sáng 1 nấc (exposure x1.4, tối đa 2.6) — nút "🔆 Tăng sáng". */
+  boostBrightness() {
+    if (!this._renderer) return { ok: false, reason: 'not_initialized' };
+    this._brightnessSteps = (this._brightnessSteps || 0) + 1;
+    const exposure = Math.min(1.0 * Math.pow(1.4, this._brightnessSteps), 2.6);
+    this._renderer.toneMappingExposure = +exposure.toFixed(2);
+    return { ok: true, steps: this._brightnessSteps, exposure: this.getExposure() };
+  }
+
+  /** Đo độ sáng vùng nhân vật từ canvas engine (readPixels thật, hộp giữa
+   * x 30–70%, y 5–95% như báo cáo chẩn đoán). Render 1 frame trước khi đo
+   * nên số đo là frame hiện tại, không phải buffer cũ. */
+  measureBrightness() {
+    if (!this._renderer || !this._scene || !this._camera) return { ok: false, reason: 'not_initialized' };
+    try {
+      this._renderer.render(this._scene, this._camera);
+      const gl = this._renderer.getContext();
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+      const x0 = Math.floor(w * 0.3), y0 = Math.floor(h * 0.05);
+      const cw = Math.floor(w * 0.4), ch = Math.floor(h * 0.9);
+      const pixels = new Uint8Array(cw * ch * 4);
+      gl.readPixels(x0, y0, cw, ch, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const stats = summarizePixels(pixels);
+      const r = { ok: true, source: 'engine', exposure: this.getExposure(), ...stats };
+      this._lastBrightness = r;
+      return r;
+    } catch (e) {
+      return { ok: false, reason: 'read_failed', error: String(e && e.message ? e.message : e) };
+    }
+  }
 
   // Đo hướng mặt từ xương bàn chân -> ngón chân (trung bình 2 chân, mặt XZ).
   // Trả { dir: [x, y, z] } với y = 0 (quy ước 3 thành phần như THREE.Vector3),
@@ -1187,6 +1290,17 @@ export class MeshyEngine {
       currentClip: this._currentClip,
       clipTime: this._currentAction ? +this._currentAction.time.toFixed(3) : null,
       model: this._modelInfo,
+      // Chống-đen (Đội ĐEN 2026-12-07): đo thật từ scene/renderer hiện tại.
+      environment: !!this._scene?.environment,
+      exposure: this.getExposure(),
+      brightnessSteps: this._brightnessSteps,
+      brightness: this._lastBrightness,
+      materialFix: this._lastMaterialFix ? {
+        changed: this._lastMaterialFix.normalize.changed.length,
+        vertexColorsFixed: this._lastMaterialFix.vertexColors.fixed.length,
+        risks: this._lastMaterialFix.risks.length,
+        hasEnvironment: this._lastMaterialFix.hasEnvironment,
+      } : null,
     };
   }
 
@@ -1256,6 +1370,13 @@ export class MeshyEngine {
         if (this._scene.environment) this._scene.environment.dispose?.();
       } else if (this._modelRoot && this._modelRoot.parent === this._scene) {
         this._scene.remove(this._modelRoot);
+        // Env do engine tạo trên scene nhận nuôi thì engine dọn (texture của
+        // nó); env của ultra (nếu có) thì không đụng.
+        if (this._envCreatedByEngine && this._scene.environment) {
+          this._scene.environment.dispose?.();
+          this._scene.environment = null;
+          this._envCreatedByEngine = false;
+        }
       }
       this._scene = null;
     }

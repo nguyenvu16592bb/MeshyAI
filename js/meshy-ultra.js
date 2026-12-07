@@ -21,6 +21,8 @@ import { OBJLoader } from 'three/addons/loaders/OBJLoader.js'; // redesign 2026-
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { dedupeFbxEmbeddedFilenames, detectFbxCreator, applyFbxTextureFlipY, auditModelTextures, formatTextureAudit } from './meshy-fbx-texture-fix.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { fixModelMaterials, formatMaterialFixReport, summarizePixels } from './meshy-material-fix.js';
 
 // ---------------------------------------------------------------- hằng số
 export const CASE_URL = '../assets/meshy-case-hoathuong3/hoathuong_rig_anim.glb';
@@ -90,7 +92,15 @@ const S = {
   lastScaleFactor: 1, // hệ số scale chuẩn hóa của lần adoptModel gần nhất
   lastFaceAngleDeg: 0, // góc quay mặt +Z của lần adoptModel gần nhất
   lastTextureAudit: null, // kết quả kiểm texture lần nạp gần nhất (Đội MÀU)
+  lastMaterialFix: null, // report fixModelMaterials() lần nạp gần nhất (Đội ĐEN 2026-12-07)
+  lastMaterialRisks: [], // nguy cơ đen còn lại — hiện tab Material (Đội ĐEN)
+  brightnessBoost: 0, // số lần đã tăng sáng (tự động + nút "Tăng sáng")
+  lastBrightness: null, // kết quả đo độ sáng vùng nhân vật lần gần nhất
 };
+// Cường độ đèn gốc của ultra (để nút "Tăng sáng" nhân lên khi không có engine).
+const BASE_LIGHT_INTENSITY = { hemi: 1.1, key: 1.6, fill: 0.6, rim: 0.8 };
+let _pmrem = null; // PMREMGenerator cho scene.environment (Đội ĐEN 2026-12-07)
+let rimLight = null;
 
 let renderer = null;
 let scene = null;
@@ -291,7 +301,7 @@ function initViewport() {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.target.set(0, 0.5, 0);
   controls.enableDamping = true;
-  // Ánh sáng (theo meshy-pipeline.js): hemisphere + key + fill.
+  // Ánh sáng (theo meshy-pipeline.js): hemisphere + key + fill + rim.
   scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.1));
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
   key.position.set(2, 3, 2);
@@ -299,13 +309,29 @@ function initViewport() {
   const fill = new THREE.DirectionalLight(0xffffff, 0.6);
   fill.position.set(-2, 1, -1);
   scene.add(fill);
+  // Rim light (Đội ĐEN 2026-12-07, P1-4 — như engine :325): tách nhân vật
+  // khỏi nền tối khi nhìn từ trước; đặt tên để ensureSceneLighting() tìm lại
+  // được khi nạp model mới (đèn không bị mất).
+  rimLight = new THREE.DirectionalLight(0xffffff, 0.8);
+  rimLight.name = 'MeshyUltra:RimLight';
+  rimLight.position.set(0, 2, -3);
+  scene.add(rimLight);
+  // Environment (Đội ĐEN 2026-12-07, P0-1): TRƯỚC ĐÂY trang live KHÔNG có
+  // scene.environment — engine chỉ tạo PMREM RoomEnvironment trong nhánh
+  // `if (!adoptedScene)` mà live luôn nhận nuôi scene ultra nên nhánh bị
+  // skip; ultra thì không bao giờ set. Vật liệu kim loại (metalness>0)
+  // không có env để phản xạ -> đen trên GPU thật. Tạo env ngay tại đây để
+  // mọi model nạp vào đều có env, kể cả khi scene đã có model.
+  ensureSceneLighting();
   // Lưới + mặt đất y=0.
   const grid = new THREE.GridHelper(4, 20, 0x3a4356, 0x232a38);
   gridHelper = grid;
   scene.add(grid);
   const ground = new THREE.Mesh(
     new THREE.CircleGeometry(2, 48),
-    new THREE.MeshStandardMaterial({ color: 0x1c222c, roughness: 1 }),
+    // metalness: 0 (Đội ĐEN 2026-12-07, P0-2): bản ultra thiếu metalness
+    // nên mặc định 1.0 — đĩa đất kim loại không env sẽ đen; khớp bản engine.
+    new THREE.MeshStandardMaterial({ color: 0x1c222c, roughness: 1, metalness: 0 }),
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = -0.001; // dưới lưới 1mm để không z-fight
@@ -334,6 +360,119 @@ function initViewport() {
   };
   animate();
   return true;
+}
+
+// ---------------------------------------------------------------- chống-đen (Đội ĐEN 2026-12-07)
+// Đảm bảo scene có environment + rim light — idempotent, gọi được sau mỗi
+// lần nạp (đèn/env không bị mất khi nạp model mới). Trả về trạng thái thật.
+function ensureSceneLighting() {
+  if (!scene || !renderer) return { environment: false, rim: false };
+  let envOk = !!scene.environment;
+  if (!envOk) {
+    try {
+      if (!_pmrem) _pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = _pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+      envOk = !!scene.environment;
+    } catch (e) { console.warn('[MeshyUltra] Không tạo được scene.environment:', e); }
+  }
+  let rimOk = false;
+  scene.traverse((o) => {
+    if (o && o.isDirectionalLight && o.name === 'MeshyUltra:RimLight') rimLight = o;
+  });
+  if (rimLight && rimLight.parent === scene) rimOk = true;
+  else {
+    rimLight = new THREE.DirectionalLight(0xffffff, BASE_LIGHT_INTENSITY.rim * Math.pow(1.4, S.brightnessBoost));
+    rimLight.name = 'MeshyUltra:RimLight';
+    rimLight.position.set(0, 2, -3);
+    scene.add(rimLight);
+    rimOk = true;
+  }
+  return { environment: envOk, rim: rimOk };
+}
+
+// Đo độ sáng vùng nhân vật từ canvas đang hiển thị (đo thật bằng readPixels,
+// cùng cách đo của báo cáo chẩn đoán: hộp giữa x 30–70%, y 5–95%).
+// Ưu tiên engine (canvas #meshy-engine-canvas đang hiển thị); fallback
+// canvas ultra (vẫn render dù bị ẩn khi có engine).
+function measureViewportBrightness() {
+  try {
+    if (window.MeshyEngine && typeof window.MeshyEngine.measureBrightness === 'function') {
+      const r = window.MeshyEngine.measureBrightness();
+      if (r && r.ok !== false) { S.lastBrightness = r; return r; }
+    }
+  } catch (e) { /* fallback sang canvas ultra */ }
+  if (!renderer || !scene || !camera) return { ok: false, reason: 'no_viewport' };
+  try {
+    renderer.render(scene, camera);
+    const gl = renderer.getContext();
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    const x0 = Math.floor(w * 0.3), y0 = Math.floor(h * 0.05);
+    const cw = Math.floor(w * 0.4), ch = Math.floor(h * 0.9);
+    const pixels = new Uint8Array(cw * ch * 4);
+    gl.readPixels(x0, y0, cw, ch, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const stats = summarizePixels(pixels);
+    const r = { ok: true, source: 'ultra', exposure: renderer.toneMappingExposure, ...stats };
+    S.lastBrightness = r;
+    return r;
+  } catch (e) {
+    return { ok: false, reason: 'read_failed', error: String(e && e.message ? e.message : e) };
+  }
+}
+
+// Nút "🔆 Tăng sáng" (và tự động sau nạp): engine trước (exposure ACES),
+// ultra sau (renderer ultra đang NoToneMapping nên đổi sang ACES + tăng
+// exposure — chỉ chạy khi không có engine, lúc đó canvas ultra mới là
+// canvas đang hiển thị). Mỗi lần x1.4, tối đa x2.6.
+function increaseBrightness() {
+  try {
+    if (window.MeshyEngine && typeof window.MeshyEngine.boostBrightness === 'function') {
+      const r = window.MeshyEngine.boostBrightness();
+      if (r && r.ok !== false) {
+        S.brightnessBoost = r.steps;
+        const msg = `Đã tăng sáng ×${S.brightnessBoost} (exposure ${r.exposure}).`;
+        setStatus(msg);
+        log(`Tăng sáng: ${msg}`);
+        return { ok: true, source: 'engine', steps: r.steps, exposure: r.exposure };
+      }
+    }
+  } catch (e) { /* fallback ultra */ }
+  if (!renderer) return { ok: false, reason: 'no_viewport' };
+  S.brightnessBoost++;
+  const exposure = +(1.0 * Math.pow(1.4, S.brightnessBoost)).toFixed(2);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = Math.min(exposure, 2.6);
+  const msg = `Đã tăng sáng ×${S.brightnessBoost} (exposure ${renderer.toneMappingExposure}).`;
+  setStatus(msg);
+  log(`Tăng sáng (ultra): ${msg}`);
+  return { ok: true, source: 'ultra', steps: S.brightnessBoost, exposure: renderer.toneMappingExposure };
+}
+
+// Tự kiểm độ sáng sau nạp: nếu vùng nhân vật quá tối (gần-đen > 25% hoặc
+// pixel sáng < 5%) thì tự tăng sáng tối đa 3 nấc rồi báo rõ cho user.
+// Ngưỡng lấy từ báo cáo chẩn đoán: file bình thường có sáng 17–23%,
+// gần-đen 0,6–2,8% — vượt xa ngưỡng này mới coi là tối.
+function checkBrightnessAfterLoad() {
+  setTimeout(() => {
+    if (!S.loaded) return;
+    let m = measureViewportBrightness();
+    if (!m || m.ok === false) { log(`Tự kiểm độ sáng: không đo được (${m && m.reason ? m.reason : '?'}) — bấm nút "🔆 Tăng sáng" nếu thấy nhân vật tối.`); return; }
+    let boosted = 0;
+    while ((m.nearBlackPct > 25 || m.brightPct < 5) && boosted < 3) {
+      const r = increaseBrightness();
+      if (!r || r.ok === false) break;
+      boosted++;
+      m = measureViewportBrightness();
+      if (!m || m.ok === false) break;
+    }
+    S.lastBrightness = m;
+    if (boosted > 0) {
+      const msg = `Nhân vật quá tối — đã tự tăng sáng ×${boosted} (sáng ${m.brightPct}% · gần-đen ${m.nearBlackPct}% · exposure ${m.exposure}). Nếu vẫn tối, bấm nút "🔆 Tăng sáng" thêm hoặc bấm "📷 Chụp PNG" gửi lại cho đội kiểm.`;
+      setStatus(msg);
+      log(msg);
+    } else {
+      log(`Tự kiểm độ sáng: nhân vật sáng ${m.brightPct}% · ấm ${m.warmPct}% · gần-đen ${m.nearBlackPct}% · exposure ${m.exposure} — bình thường, không cần tăng sáng.`);
+    }
+  }, 700);
 }
 function frameCamera() {
   if (!charGroup || !camera || !controls) return;
@@ -470,6 +609,18 @@ function adoptModel(object, animations, fileName, sourceKind, bytes) {
   }
   charGroup.add(object);
   charGroup.updateMatrixWorld(true);
+  // Chống-đen (Đội ĐEN 2026-12-07): đảm bảo env + rim trước khi sửa material
+  // (normalize cần biết đã có env chưa để quyết giữ hay hạ metalness), rồi
+  // chuẩn hóa metalness + guard vertexColors đen cho chính model vừa nạp.
+  const lighting = ensureSceneLighting();
+  const matFix = fixModelMaterials(object, { hasEnvironment: !!scene.environment });
+  S.lastMaterialFix = matFix;
+  S.lastMaterialRisks = matFix.risks || [];
+  if (!lighting.environment) log('Cảnh báo: không tạo được scene.environment — material kim loại đã bị hạ metalness về 0 để tránh đen.');
+  for (const c of matFix.normalize.changed) log(`Material chống-đen: ${c.mesh} / ${c.material} — ${c.field} ${c.from}→${c.to} (${c.reason}).`);
+  for (const f of matFix.vertexColors.fixed) log(`Material chống-đen: ${f.mesh} / ${f.material} — attribute color toàn ~0 (max ${f.maxComponent}) nên đã tắt vertexColors.`);
+  for (const r of matFix.risks) log(`⚠ Nguy cơ đen: ${r.mesh} / ${r.material} — ${r.reason}.`);
+  log(formatMaterialFixReport(matFix));
   S.loaded = true;
   S.fileName = fileName;
   S.sourceKind = sourceKind;
@@ -502,6 +653,9 @@ function adoptModel(object, animations, fileName, sourceKind, bytes) {
   }
   const st = measureState();
   log(`Đã tải ${fileName}: cao ${st.heightM.toFixed(2)} m (gốc ${heightBefore.toFixed(2)} m, scale ×${scaleFactor.toFixed(4)}) · ${st.vertexCount.toLocaleString('vi-VN')} đỉnh · ${st.boneCount} xương · ${st.clipNames.length} clip.`);
+  // Tự kiểm độ sáng sau nạp (Đội ĐEN): đo pixel vùng nhân vật, tối quá thì
+  // tự tăng sáng + báo rõ — vì lỗi đen gốc chỉ lộ trên GPU máy thật.
+  checkBrightnessAfterLoad();
   return st;
 }
 // Kiểm texture sau nạp (Đội MÀU 2026-12-07): texture FBX tải bất đồng bộ
@@ -563,6 +717,13 @@ function measureState() {
       missing: S.lastTextureAudit.missing.map((m) => `${m.mesh}/${m.material}/${m.slot}`),
       sharedMapNormal: S.lastTextureAudit.sharedMapNormal,
     } : null,
+    materialFix: S.lastMaterialFix ? {
+      changed: S.lastMaterialFix.normalize.changed.length,
+      vertexColorsFixed: S.lastMaterialFix.vertexColors.fixed.length,
+      risks: S.lastMaterialFix.risks.length,
+      hasEnvironment: S.lastMaterialFix.hasEnvironment,
+    } : null,
+    brightness: S.lastBrightness,
   };
 }
 
@@ -1407,6 +1568,14 @@ const MeshyUltra = {
   setWeightVisible,
   setGridVisible,
   getClips,
+  // Chống-đen (Đội ĐEN 2026-12-07): đo/tăng sáng + xem report material.
+  measureBrightness: measureViewportBrightness,
+  increaseBrightness,
+  checkBrightness: checkBrightnessAfterLoad,
+  ensureSceneLighting,
+  getMaterialRisks: () => (S.lastMaterialRisks || []).slice(),
+  getMaterialFix: () => S.lastMaterialFix,
+  getBrightness: () => ({ steps: S.brightnessBoost, last: S.lastBrightness }),
   log,
   setStatus,
   // Expose scene/model cho module khác (FBX export, Rig scanBones, inspector).
